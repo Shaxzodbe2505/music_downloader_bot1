@@ -1,0 +1,123 @@
+# --- Python bytecode / cache ---
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# --- Virtual environments ---
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+.python-version
+
+# --- Environment variables ---
+.env
+.env.*
+.envrc
+
+# --- Packaging / build outputs ---
+.Python
+build/
+develop-eggs/
+dist/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# --- Unit test / coverage ---
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Type checkers / linters
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pytype/
+.pyre/
+.ruff_cache/
+
+# --- Documentation builds ---
+docs/_build/
+site/
+
+# --- Jupyter / IPython ---
+.ipynb_checkpoints
+profile_default/
+ipython_config.py
+
+# --- Project-specific (Telegram bot) ---
+# Downloaded media and logs
+downloads/
+logs/
+*.log
+bot.log
+
+# Static/media (if generated)
+media/
+static/
+staticfiles/
+
+# SQLite (if used)
+db.sqlite3
+db.sqlite3-journal
+
+# --- IDE / Editor files ---
+.vscode/
+.idea/
+*.iml
+
+# --- OS-specific ---
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# --- Cache / temp ---
+__pypackages__/
+.cache/
+.tmp/
+tmp/
+temp/
+.cache_dir/
+
+# --- Docker / local overrides (optional) ---
+.env.docker
+docker-compose.override.yml
+
+# --- Misc tools ---
+# yt-dlp local cache (if generated in project dir)
+.ytdlp-cache/
+.yt-dlp-cache/

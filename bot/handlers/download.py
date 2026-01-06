@@ -1,0 +1,430 @@
+# bot/handlers/download.py
+import logging
+import os
+import io
+import requests
+from pathlib import Path
+from aiogram import Router, F
+from aiogram.types import Message, CallbackQuery, FSInputFile, BufferedInputFile
+from aiogram.filters import StateFilter
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+
+from bot.keyboards.quality import get_download_markup
+from bot.keyboards.search_results import get_search_results_markup
+from bot.config.constants import MESSAGES
+from bot.services.downloader import MediaDownloader
+from bot.services.extractor import MediaExtractor
+from bot.utils.url_cache import url_cache
+from bot.utils.audio_cache import audio_cache
+from bot.utils.search_cache import search_cache
+from bot.handlers.movies import MovieBrowsingStates
+from bot.utils.media_resolver_yt import resolve_media
+
+logger = logging.getLogger(__name__)
+router = Router()
+
+
+class DownloadStates(StatesGroup):
+    waiting_for_url = State()
+
+
+def is_instagram_url(url: str) -> bool:
+    """Check if URL is from Instagram."""
+    instagram_domains = ["instagram.com", "www.instagram.com"]
+    return any(domain in url.lower() for domain in instagram_domains)
+
+def is_facebook_or_pinterest_url(url: str) -> bool:
+    """Check if URL is from Facebook or Pinterest."""
+    domains = [
+        "facebook.com",
+        "m.facebook.com",
+        "fb.watch",
+        "pinterest.com",
+        "www.pinterest.com",
+        "pin.it",
+    ]
+    lu = url.lower()
+    return any(d in lu for d in domains)
+
+
+
+def cleanup_file(file_path: str):
+    """Delete file from disk."""
+    try:
+        if file_path and os.path.exists(file_path):
+            os.remove(file_path)
+            logger.info(f"Cleaned up file: {file_path}")
+    except Exception as e:
+        logger.error(f"Error cleaning up file {file_path}: {e}")
+
+
+async def _send_local_file(message: Message, file_path: str, title: str):
+    """Send a local file choosing appropriate method by extension."""
+    ext = Path(file_path).suffix.lower()
+    audio_exts = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".oga"}
+    image_exts = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+
+    media_file = FSInputFile(file_path)
+    if ext in audio_exts:
+        await message.answer_audio(
+            media_file,
+            title=title,
+            caption=f"✅ {title}"
+        )
+    elif ext in image_exts:
+        await message.answer_photo(
+            media_file,
+            caption=f"✅ {title}"
+        )
+    else:
+        await message.answer_video(
+            media_file,
+            caption=f"✅ {title}"
+        )
+
+
+@router.message(F.text)
+async def handle_text(message: Message, state: FSMContext):
+    """Handle text messages (URLs or search queries)."""
+
+    # ✅ Kinolar bo'limida bo'lsa, musiqa qidirmasin
+    current_state = await state.get_state()
+    if current_state == MovieBrowsingStates.browsing_movies:
+        return  # Ignore music search in movies mode
+
+    text = message.text.strip()
+
+    # Check if it's a URL
+    if text.startswith(("http://", "https://", "www.")):
+        # Instagram linklar uchun to'g'ridan-to'g'ri video yuklab berish
+        if is_instagram_url(text):
+            status_msg = await message.answer(MESSAGES["downloading"])
+            file_path = None
+
+            try:
+                downloader = MediaDownloader()
+                result = await downloader.download(text, mode="video")
+
+                file_path = result["file_path"]
+                title = result["title"]
+
+                # Send video to user using FSInputFile
+                video_file = FSInputFile(file_path)
+                await message.answer_video(
+                    video_file,
+                    caption=f"✅ {title}"
+                )
+
+                await status_msg.delete()
+
+            except Exception as e:
+                logger.error(f"Instagram download error: {e}")
+                # Escape special characters for Markdown
+                error_text = str(e)[:100].replace('_', '\\_').replace('*', '\\*').replace('[', '\\[').replace('`',
+                                                                                                              '\\`')
+                try:
+                    await status_msg.edit_text(
+                        f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
+                        parse_mode=None  # Disable Markdown for error messages
+                    )
+                except:
+                    # If edit fails, send new message
+                    await message.answer(MESSAGES['error_generic'])
+            finally:
+                # Faylni darhol o'chirish
+                cleanup_file(file_path)
+        elif is_facebook_or_pinterest_url(text):
+            # Facebook/Pinterest linklar uchun to'g'ridan-to'g'ri media yuborish
+            status_msg = await message.answer(MESSAGES["downloading"])
+            try:
+                media_items = resolve_media(text)
+                if not media_items:
+                    raise Exception("No media found")
+
+                sent = 0
+                for item in media_items:
+                    if sent >= 3:
+                        break
+                    try:
+                        # Avval URL orqali yuborishga harakat qilamiz (eng tezkor)
+                        if item.kind == "image":
+                            await message.answer_photo(item.url, caption="✅")
+                        elif item.kind == "video":
+                            await message.answer_video(item.url, caption="✅", supports_streaming=True)
+                        else:
+                            continue
+                        sent += 1
+                    except Exception:
+                        # Agar URLdan to'g'ridan-to'g'ri yuborish ishlamasa, baytlar orqali yuboramiz
+                        try:
+                            resp = requests.get(item.url, timeout=40)
+                            resp.raise_for_status()
+                            data = resp.content
+                            filename = "image.jpg" if item.kind == "image" else "video.mp4"
+                            buf = BufferedInputFile(data, filename=filename)
+                            if item.kind == "image":
+                                await message.answer_photo(buf, caption="✅")
+                            else:
+                                await message.answer_video(buf, caption="✅", supports_streaming=True)
+                            sent += 1
+                        except Exception as ex:
+                            logger.warning(f"Failed to send media fallback: {ex}")
+
+                await status_msg.delete()
+            except Exception as e:
+                safe_msg = str(e).encode('ascii', 'ignore').decode()
+                logger.error("FB/Pinterest download error: %s", safe_msg)
+                try:
+                    await status_msg.edit_text(MESSAGES["error_generic"], parse_mode=None)
+                except Exception:
+                    await message.answer(MESSAGES["error_generic"])
+        else:
+            # Har qanday boshqa link uchun ham to'g'ridan-to'g'ri yuklab yuborish
+            status_msg = await message.answer(MESSAGES["downloading"])
+            file_path = None
+            try:
+                downloader = MediaDownloader()
+
+                # 1) Video sifatida urinamiz
+                try:
+                    result = await downloader.download(text, mode="video")
+                except Exception:
+                    result = None
+
+                # 2) Agar video bo'lmasa, audio sifatida urinamiz
+                if not result:
+                    result = await downloader.download(text, mode="audio")
+
+                file_path = result["file_path"]
+                title = result.get("title", "Media")
+
+                await _send_local_file(message, file_path, title)
+
+                await status_msg.delete()
+            except Exception as e:
+                # So'nggi chora: URLni to'g'ridan-to'g'ri yuborib ko'ramiz
+                try:
+                    if any(text.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".gif", ".webp")):
+                        await message.answer_photo(text, caption="✅")
+                    else:
+                        await message.answer_video(text, caption="✅", supports_streaming=True)
+                    await status_msg.delete()
+                except Exception:
+                    safe_msg = str(e).encode('ascii', 'ignore').decode()
+                    logger.error("Direct link download error: %s", safe_msg)
+                    try:
+                        await status_msg.edit_text(MESSAGES["error_generic"], parse_mode=None)
+                    except Exception:
+                        await message.answer(MESSAGES["error_generic"])
+            finally:
+                cleanup_file(file_path)
+    else:
+        # Treat as search query
+        status_msg = await message.answer(MESSAGES["searching"])
+
+        try:
+            extractor = MediaExtractor()
+            # Kengaytirilgan qidiruv: bir martada 40 tagacha natija olib, sahifalab ko'rsatamiz
+            all_results = await extractor.search(text, max_results=40)
+
+            if not all_results:
+                await status_msg.edit_text(MESSAGES["error_not_found"])
+                return
+
+            # Natijalarni keshga saqlaymiz va 1-sahifani ko'rsatamiz
+            query_id = search_cache.store(text, all_results)
+            page = 1
+            page_size = 8
+
+            message_text, keyboard = get_search_results_markup(
+                all_results, page=page, page_size=page_size, query_id=query_id
+            )
+
+            # ✅ Qidiruv natijalarini ko'rsatish (sahifalangan, 8 tadan)
+            await status_msg.edit_text(
+                f"🎵 Natijalar: \"{text}\"\n\n{message_text}\n\n👇 Raqamni tanlang:",
+                reply_markup=keyboard,
+                parse_mode=None
+            )
+
+        except Exception as e:
+            logger.error(f"Search error: {e}")
+            await status_msg.edit_text(MESSAGES["error_generic"])
+
+
+@router.callback_query(F.data.startswith("search:"))
+async def handle_search_result_callback(callback: CallbackQuery, state: FSMContext):
+    """Handle search result selection - download audio directly."""
+    data_parts = callback.data.split(":", 1)
+
+    if len(data_parts) != 2:
+        await callback.answer("Xatolik yuz berdi", show_alert=True)
+        return
+
+    url_id = data_parts[1]
+
+    # Retrieve URL from cache
+    url = url_cache.get(url_id)
+    if not url:
+        await callback.answer("URL topilmadi. Qayta urinib ko'ring.", show_alert=True)
+        return
+
+    # Check cache first - INSTANT!
+    cached_file_id = audio_cache.get(url)
+    if cached_file_id:
+        logger.info(f"Cache hit! Sending cached audio instantly")
+        try:
+            # Send from cache - ULTRA TEZ! No download!
+            await callback.message.answer_audio(
+                cached_file_id,
+                caption="✅ (Cache)"
+            )
+            # ✅ Qidiruv natijalarini O'CHIRMASLIK
+            await callback.answer("✅ Yuborildi!")
+            return
+        except Exception as e:
+            logger.warning(f"Cache failed, downloading: {e}")
+            # Cache expired or invalid, continue to download
+
+    # ✅ Yuklanish xabari berish (qidiruv natijalari o'chmasin)
+    await callback.answer("⏳ Yuklanmoqda...", show_alert=False)
+
+    # ✅ Alohida yuklanish xabari yuborish
+    download_msg = await callback.message.answer(MESSAGES["downloading"])
+
+    file_path = None
+    try:
+        # Qidiruv natijasi uchun avtomatik audio yuklab berish
+        downloader = MediaDownloader()
+        result = await downloader.download(url, mode="audio")
+
+        file_path = result["file_path"]
+        title = result["title"]
+
+        # Send audio to user
+        audio_file = FSInputFile(file_path)
+        sent_message = await callback.message.answer_audio(
+            audio_file,
+            title=title,
+            caption=f"✅ {title}"
+        )
+
+        # Cache the file_id for future instant sends!
+        if sent_message.audio:
+            audio_cache.store(url, sent_message.audio.file_id)
+            logger.info(f"Cached audio file_id for future use")
+
+        # ✅ Faqat yuklanish xabarini o'chirish
+        await download_msg.delete()
+
+    except Exception as e:
+        logger.error(f"Search result download error: {e}")
+        # Escape special characters for Markdown
+        error_text = str(e)[:100].replace('_', '\\_').replace('*', '\\*').replace('[', '\\[').replace('`', '\\`')
+        await download_msg.edit_text(
+            f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
+            parse_mode=None
+        )
+    finally:
+        # Faylni darhol o'chirish
+        cleanup_file(file_path)
+
+
+@router.callback_query(F.data.startswith("searchnav:"))
+async def handle_search_pagination(callback: CallbackQuery):
+    """
+    Handle pagination for search results: 'searchnav:<query_id>:<page>'
+    """
+    try:
+        _, qid, page_str = callback.data.split(":", 2)
+        page = int(page_str)
+    except Exception:
+        await callback.answer()
+        return
+
+    cached = search_cache.get(qid)
+    if not cached:
+        await callback.answer("⏳ Qidiruv muddati tugagan. Qayta izlang.", show_alert=True)
+        return
+
+    all_results = cached.get("results", [])
+    text, kb = get_search_results_markup(
+        all_results, page=page, page_size=8, query_id=qid
+    )
+
+    await callback.answer()
+    try:
+        await callback.message.edit_text(
+            f"🎵 Natijalar: \"{cached.get('query', '')}\"\n\n{text}\n\n👇 Raqamni tanlang:",
+            reply_markup=kb,
+            parse_mode=None
+        )
+    except Exception:
+        # Fallback: send new message if edit fails
+        await callback.message.answer(
+            f"🎵 Natijalar: \"{cached.get('query', '')}\"\n\n{text}\n\n👇 Raqamni tanlang:",
+            reply_markup=kb
+        )
+
+
+@router.callback_query(F.data.startswith("dl"))
+async def handle_download_callback(callback: CallbackQuery, state: FSMContext):
+    """Handle download format selection."""
+    data_parts = callback.data.split(":", 2)
+
+    if len(data_parts) != 2:
+        await callback.answer("Xatolik yuz berdi", show_alert=True)
+        return
+
+    # Parse callback data: "dl_audio:url_id" or "dl_video:url_id"
+    callback_type = data_parts[0]  # "dl_audio" or "dl_video"
+    url_id = data_parts[1]
+
+    # Determine mode from callback type
+    mode = "audio" if "audio" in callback_type else "video"
+
+    # Retrieve URL from cache
+    url = url_cache.get(url_id)
+    if not url:
+        await callback.answer("URL topilmadi. Qayta urinib ko'ring.", show_alert=True)
+        return
+
+    await callback.answer()
+    await callback.message.edit_text(MESSAGES["downloading"])
+
+    file_path = None
+    try:
+        downloader = MediaDownloader()
+        result = await downloader.download(url, mode=mode)
+
+        file_path = result["file_path"]
+        title = result["title"]
+
+        # Send file to user using FSInputFile
+        media_file = FSInputFile(file_path)
+        if mode == "audio":
+            await callback.message.answer_audio(
+                media_file,
+                title=title,
+                caption=f"✅ {title}"
+            )
+        else:
+            await callback.message.answer_video(
+                media_file,
+                caption=f"✅ {title}"
+            )
+
+        await callback.message.answer(MESSAGES["success"])
+
+    except Exception as e:
+        logger.error(f"Download error: {e}")
+        # Escape special characters for Markdown
+        error_text = str(e)[:100].replace('_', '\\_').replace('*', '\\*').replace('[', '\\[').replace('`', '\\`')
+        await callback.message.answer(
+            f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
+            parse_mode=None  # Disable Markdown for error messages
+        )
+    finally:
+        # Faylni darhol o'chirish
+        cleanup_file(file_path)
