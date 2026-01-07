@@ -13,6 +13,11 @@ class MediaExtractor:
     """Extract media information - using YouTube Music for searches."""
 
     def __init__(self):
+        # Check for cookies file
+        from bot.config.settings import settings
+        cookies_path = settings.BASE_DIR / 'cookies.txt'
+        has_cookies = cookies_path.exists()
+
         self.opts = {
             'quiet': True,
             'no_warnings': True,
@@ -44,6 +49,13 @@ class MediaExtractor:
             # ✅ Force IPv4
             'force_ipv4': True,
         }
+
+        # ✅ Add cookies if available
+        if has_cookies:
+            self.opts['cookiefile'] = str(cookies_path)
+            logger.info(f"✅ Extractor using cookies: {cookies_path}")
+        else:
+            logger.warning("⚠️ Extractor: No cookies.txt - may have issues on server")
 
         # Initialize YouTube Music API (no auth needed for search)
         try:

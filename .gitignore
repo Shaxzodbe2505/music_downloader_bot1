@@ -121,3 +121,8 @@ docker-compose.override.yml
 # yt-dlp local cache (if generated in project dir)
 .ytdlp-cache/
 .yt-dlp-cache/
+
+# --- Cookies (SENSITIVE!) ---
+cookies.txt
+*.cookies
+*.cookie

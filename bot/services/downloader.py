@@ -11,6 +11,10 @@ logger = logging.getLogger(__name__)
 
 class MediaDownloader:
     def __init__(self):
+        # Check if cookies file exists
+        cookies_path = settings.BASE_DIR / 'cookies.txt'
+        has_cookies = cookies_path.exists()
+
         self.opts_base = {
             'quiet': True,
             'no_warnings': True,
@@ -48,6 +52,14 @@ class MediaDownloader:
             'no_check_certificates': True,
             'geo_bypass': True,
         }
+
+        # ✅ Add cookies if available (BEST way to bypass bot detection!)
+        if has_cookies:
+            self.opts_base['cookiefile'] = str(cookies_path)
+            logger.info(f"✅ Using cookies file: {cookies_path}")
+        else:
+            logger.warning("⚠️ No cookies.txt found - YouTube may block requests from server!")
+            logger.warning("💡 To fix: Export cookies from browser and save to cookies.txt")
 
     async def download(self, url: str, mode: str = "audio"):
         """
