@@ -16,10 +16,33 @@ class MediaExtractor:
         self.opts = {
             'quiet': True,
             'no_warnings': True,
-            'socket_timeout': 10,
+            'socket_timeout': 15,
             'extract_flat': 'in_playlist',
             'skip_download': True,
             'no_check_certificates': True,
+
+            # ✅ Anti-bot detection headers
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'referer': 'https://www.youtube.com/',
+
+            # ✅ Additional headers
+            'http_headers': {
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-us,en;q=0.5',
+                'Sec-Fetch-Mode': 'navigate',
+            },
+
+            # ✅ YouTube specific - use mobile client (less bot detection)
+            'extractor_args': {
+                'youtube': {
+                    'player_client': ['android', 'ios', 'mweb'],  # Mobile bypasses bot check
+                    'skip': ['hls', 'dash'],
+                    'player_skip': ['webpage', 'configs'],
+                }
+            },
+
+            # ✅ Force IPv4
+            'force_ipv4': True,
         }
 
         # Initialize YouTube Music API (no auth needed for search)

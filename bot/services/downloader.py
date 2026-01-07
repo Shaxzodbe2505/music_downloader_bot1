@@ -12,18 +12,41 @@ logger = logging.getLogger(__name__)
 class MediaDownloader:
     def __init__(self):
         self.opts_base = {
-            'quiet': True,  # Disable output for speed
-            'no_warnings': True,  # Disable warnings for speed
+            'quiet': True,
+            'no_warnings': True,
             'restrictfilenames': True,
-            'socket_timeout': 15,  # Reduce timeout for faster failure
+            'socket_timeout': 20,
+
+            # ✅ Anti-bot detection headers
             'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'extractor_retries': 2,  # Reduce retries for speed
-            'fragment_retries': 3,  # Reduce retries for speed
-            'skip_unavailable_fragments': True,  # Skip bad fragments for speed
-            'http_chunk_size': 10485760,  # 10MB chunks
-            'concurrent_fragment_downloads': 5,  # Parallel fragment downloads
-            'no_check_certificates': True,  # Skip certificate checks for speed
-            'geo_bypass': True,  # Bypass geo restrictions
+            'referer': 'https://www.youtube.com/',
+
+            # ✅ Additional headers to look like a real browser
+            'http_headers': {
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-us,en;q=0.5',
+                'Sec-Fetch-Mode': 'navigate',
+            },
+
+            # ✅ YouTube specific options - use Android client (bypasses bot check)
+            'extractor_args': {
+                'youtube': {
+                    'player_client': ['android', 'ios', 'mweb'],  # Mobile clients bypass bot detection
+                    'skip': ['hls', 'dash'],
+                    'player_skip': ['webpage', 'configs'],  # Skip slow checks
+                }
+            },
+
+            # ✅ Force IPv4 (sometimes IPv6 triggers bot detection)
+            'force_ipv4': True,
+
+            'extractor_retries': 3,
+            'fragment_retries': 5,
+            'skip_unavailable_fragments': True,
+            'http_chunk_size': 10485760,
+            'concurrent_fragment_downloads': 5,
+            'no_check_certificates': True,
+            'geo_bypass': True,
         }
 
     async def download(self, url: str, mode: str = "audio"):
@@ -48,17 +71,15 @@ class MediaDownloader:
         }
 
         if mode == "audio":
-            # ✅ Audio mode - Direct M4A download (No conversion!)
-            # Format 140 = M4A 128kbps AAC (best quality + speed + compatibility)
-            # Telegram natively supports M4A format
-            # This is MUCH faster than downloading video and converting
-            ydl_opts['format'] = '140/bestaudio[ext=m4a]/bestaudio'
-            ydl_opts['prefer_free_formats'] = False
+            # ✅ Audio mode - Get AUDIO-ONLY streams (no FFmpeg needed!)
+            # bestaudio* = audio-only streams
+            # Telegram supports: m4a, webm, opus, mp3, ogg
+            ydl_opts['format'] = 'bestaudio*'
 
-            # ✅ Additional optimization for audio-only download
-            ydl_opts['postprocessors'] = []  # No post-processing needed
-            ydl_opts['writethumbnail'] = False  # Don't download thumbnail
-            ydl_opts['writesubtitles'] = False  # Don't download subtitles
+            # NO post-processing (no FFmpeg required!)
+            ydl_opts['postprocessors'] = []
+            ydl_opts['writethumbnail'] = False
+            ydl_opts['writesubtitles'] = False
         else:
             # Video mode - Format 18 (360p MP4) - eng tezkor va barqaror
             ydl_opts['format'] = '18/best[height<=480][ext=mp4]/best[ext=mp4]/best'
@@ -76,26 +97,29 @@ class MediaDownloader:
                 file_path = None
                 actual_ext = None
 
-                # For audio mode, prefer M4A (no conversion needed)
+                # For audio mode, try common audio formats in priority order
                 if mode == "audio":
-                    m4a_file = settings.DOWNLOADS_PATH / f"{file_id}.m4a"
-                    if m4a_file.exists() and m4a_file.stat().st_size > 0:
-                        file_path = m4a_file
-                        actual_ext = "m4a"
+                    # Telegram supports: M4A, MP3, OGG, WEBM
+                    audio_formats = ['m4a', 'webm', 'opus', 'mp3', 'ogg']
+                    for ext in audio_formats:
+                        test_file = settings.DOWNLOADS_PATH / f"{file_id}.{ext}"
+                        if test_file.exists() and test_file.stat().st_size > 0:
+                            file_path = test_file
+                            actual_ext = ext
+                            break
 
-                # If M4A not found, search for any file
+                # If not found, search for any file with this ID
                 if not file_path:
                     all_files = list(settings.DOWNLOADS_PATH.glob(f"{file_id}.*"))
 
                     for f in all_files:
-                        file_size = f.stat().st_size
-
-                        # Skip empty files
-                        if file_size == 0:
+                        # Skip empty files and temp files
+                        if f.stat().st_size == 0 or f.suffix in ['.part', '.tmp', '.ytdl']:
                             continue
 
                         file_path = f
                         actual_ext = f.suffix[1:]  # Remove the dot
+                        logger.info(f"Found file: {file_path.name} ({actual_ext})")
                         break
 
                 # Verify file exists and is not empty
