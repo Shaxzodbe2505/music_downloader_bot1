@@ -35,12 +35,12 @@ MESSAGES = {
         "• Rate limit: 10 requests per 5 minutes"
     ),
     "processing": "⏳ Processing your request...",
-    "searching": "🔍 Searching for media...",
-    "downloading": "📥 Downloading...",
+    "searching": "🔍",
+    "downloading": "⏳",
     "converting": "🔄 Converting audio...",
     "uploading": "📤 Uploading...",
     "rate_limited": "⚠️ Too many requests. Please wait a few minutes.",
-    "error_generic": "❌ Unable to process your request. Please try again later.",
+    "error_generic": "So'rovingizni ko'rib bo'lmadi. Keyinroq qayta urinib koring",
     "error_not_found": "❌ No media found matching your query.",
     "error_invalid_link": "❌ Invalid or unsupported link.",
     "error_too_large": "❌ File exceeds maximum size (50 MB).",
@@ -56,3 +56,21 @@ CALLBACK_VIDEO = "dl:video"
 # Validation patterns
 MAX_QUERY_LENGTH = 200
 MIN_QUERY_LENGTH = 2
+
+# Channel subscription settings
+REQUIRED_CHANNEL = "@your_channel_username"  # O'zingizning kanal username'ingizni kiriting (@ bilan)
+REQUIRED_CHANNEL_ID = -1001234567890  # Kanal ID raqamini kiriting (manfiy bo'lishi kerak)
+
+# Subscription messages
+SUBSCRIPTION_MESSAGES = {
+    "not_subscribed": (
+        "⚠️ **Botdan foydalanish uchun kanalimizga obuna bo'ling!**\n\n"
+        "Kanalimizda:\n"
+        "🎵 Eng so'nggi musiqalar\n"
+        "🎬 Yangi kinolar\n"
+        "📢 Bot yangiliklari\n\n"
+        "👇 **Quyidagi tugmalardan foydalaning:**"
+    ),
+    "check_subscription": "✅ Obuna tekshirilmoqda...",
+    "subscription_verified": "✅ Obuna tasdiqlandi! Davom eting...",
+}

@@ -9,12 +9,15 @@ from pathlib import Path
 from aiogram import Router, F
 from aiogram.types import Message, FSInputFile
 from aiogram.fsm.context import FSMContext
+from yt_dlp.postprocessor import ffmpeg
 
 from bot.config.constants import MESSAGES
+from bot.keyboards.subscription import get_subscription_keyboard, get_subscription_message
 from bot.services.extractor import MediaExtractor
 from bot.services.voice_recognizer import VoiceProcessor
 from bot.services.downloader import MediaDownloader
 from bot.utils.audio_cache import audio_cache
+from bot.utils.subscription_check import check_user_subscription
 from bot.handlers.movies import MovieBrowsingStates
 
 logger = logging.getLogger(__name__)
@@ -75,6 +78,17 @@ async def handle_voice_message(message: Message, state: FSMContext):
     # ✅ Kinolar bo'limida ovoz ishlamasin
     current_state = await state.get_state()
     if current_state == MovieBrowsingStates.browsing_movies:
+        return
+
+    # ✅ Check subscription before allowing voice search
+    user_id = message.from_user.id
+    is_subscribed = await check_user_subscription(message.bot, user_id)
+
+    if not is_subscribed:
+        await message.answer(
+            get_subscription_message(),
+            reply_markup=get_subscription_keyboard()
+        )
         return
 
     status = await message.answer("🎙️ Ovoz tahlil qilinmoqda...")

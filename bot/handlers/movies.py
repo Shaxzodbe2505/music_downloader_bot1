@@ -63,8 +63,7 @@ def format_movie_page(movies: list, page: int = 1, page_size: int = 10) -> tuple
     if row:
         kb.row(*row)
 
-    # Exit button
-    kb.row(InlineKeyboardButton(text="❌ Chiqish", callback_data="exit_movies"))
+    # No exit button needed - user can use bottom menu to switch modes
 
     return message_text, kb.as_markup()
 
@@ -122,6 +121,8 @@ async def _send_movie_by_id(bot: Bot, chat_id: int, movie_id: int) -> str | None
 @router.message(F.text == "🎬 Kinolar")
 async def handle_movies_list(message: Message, state: FSMContext):
     """Show movies as text-only list with pagination (10 per page)."""
+    from bot.keyboards.main_menu import get_main_menu
+
     status_msg = await message.answer("📋 Kinolar ro'yxatini tayyorlayapman...")
 
     try:
@@ -145,6 +146,14 @@ async def handle_movies_list(message: Message, state: FSMContext):
         # Enter browsing mode and store current page
         await state.set_state(MovieBrowsingStates.browsing_movies)
         await state.update_data(movies_page=page)
+
+        # Change menu to show Music button instead of Movies
+        await message.answer(
+            "🎬 **Kinolar rejimiga o'tdingiz!**\n\n"
+            "Yuqoridagi ro'yxatdan kino ID sini yuboring.\n\n"
+            "💡 Musiqa qidirish uchun pastdagi **🎵 Musiqa** tugmasini bosing.",
+            reply_markup=get_main_menu(show_music=True)  # Show Music button
+        )
 
     except Exception as e:
         logger.error(f"Movies list error: {e}")

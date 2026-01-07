@@ -48,12 +48,17 @@ class MediaDownloader:
         }
 
         if mode == "audio":
-            # Audio mode - WebM/M4A format (No FFmpeg needed!)
-            # Telegram supports: MP3, M4A, OGG, FLAC
-            # Format 140 = M4A 128kbps (best compatibility)
-            # Format 251 = Opus (WebM container, Telegram supports)
-            ydl_opts['format'] = '140/251/bestaudio[ext=m4a]/bestaudio'
+            # ✅ Audio mode - Direct M4A download (No conversion!)
+            # Format 140 = M4A 128kbps AAC (best quality + speed + compatibility)
+            # Telegram natively supports M4A format
+            # This is MUCH faster than downloading video and converting
+            ydl_opts['format'] = '140/bestaudio[ext=m4a]/bestaudio'
             ydl_opts['prefer_free_formats'] = False
+
+            # ✅ Additional optimization for audio-only download
+            ydl_opts['postprocessors'] = []  # No post-processing needed
+            ydl_opts['writethumbnail'] = False  # Don't download thumbnail
+            ydl_opts['writesubtitles'] = False  # Don't download subtitles
         else:
             # Video mode - Format 18 (360p MP4) - eng tezkor va barqaror
             ydl_opts['format'] = '18/best[height<=480][ext=mp4]/best[ext=mp4]/best'

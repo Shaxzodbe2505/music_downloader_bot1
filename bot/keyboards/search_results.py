@@ -1,7 +1,7 @@
 # bot/keyboards/search_results.py
 """Keyboard for displaying search results."""
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from bot.utils.url_cache import url_cache
 
 
@@ -26,10 +26,10 @@ def format_duration(seconds) -> str:
 
 
 def get_search_results_markup(
-    all_results: list,
-    page: int,
-    page_size: int,
-    query_id: str
+        all_results: list,
+        page: int,
+        page_size: int,
+        query_id: str
 ) -> tuple[str, InlineKeyboardMarkup]:
     """
     Create message text and inline keyboard with paginated search results.
@@ -64,7 +64,7 @@ def get_search_results_markup(
         duration_str = format_duration(duration)
 
         # Format: 1) Title - Uploader [3:45]
-        line = f"{idx}) **{title}**\n   _by {uploader}_ • `{duration_str}`"
+        line = f"{idx}) {title}\n \"{uploader}\"  •  |{duration_str}|"
         message_lines.append(line)
 
     # Add footer with page info
@@ -90,16 +90,20 @@ def get_search_results_markup(
     nav_row = []
     if page > 1:
         nav_row.append(
-            dict(text="◀️ Oldingi", callback_data=f"searchnav:{query_id}:{page-1}")
+            InlineKeyboardButton(text="◀️ Oldingi", callback_data=f"searchnav:{query_id}:{page - 1}")
         )
+
+    # Add X button in the middle
+    nav_row.append(
+        InlineKeyboardButton(text="❌", callback_data="search:close")
+    )
+
     if page < total_pages:
         nav_row.append(
-            dict(text="▶️ Keyingi", callback_data=f"searchnav:{query_id}:{page+1}")
+            InlineKeyboardButton(text="▶️ Keyingi", callback_data=f"searchnav:{query_id}:{page + 1}")
         )
+
     if nav_row:
-        # Convert dicts to proper buttons
-        from aiogram.types import InlineKeyboardButton
-        nav_buttons = [InlineKeyboardButton(**b) for b in nav_row]
-        builder.row(*nav_buttons)
+        builder.row(*nav_row)
 
     return message_text, builder.as_markup()

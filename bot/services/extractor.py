@@ -1,26 +1,34 @@
 # bot/services/extractor.py
-"""Media extraction service using yt-dlp."""
+"""Media extraction service using YouTube Music API for music-only search."""
 import asyncio
 import logging
-from typing import Dict, Optional
+from typing import Dict, Optional, List
 import yt_dlp
-from bot.config.settings import settings
+from ytmusicapi import YTMusic
 
 logger = logging.getLogger(__name__)
 
 
 class MediaExtractor:
-    """Extract media information without downloading."""
+    """Extract media information - using YouTube Music for searches."""
 
     def __init__(self):
         self.opts = {
             'quiet': True,
             'no_warnings': True,
-            'socket_timeout': 10,  # Reduce timeout for faster search
-            'extract_flat': 'in_playlist',  # Faster extraction
+            'socket_timeout': 10,
+            'extract_flat': 'in_playlist',
             'skip_download': True,
             'no_check_certificates': True,
         }
+
+        # Initialize YouTube Music API (no auth needed for search)
+        try:
+            self.ytmusic = YTMusic()
+            logger.info("✅ YouTube Music API initialized")
+        except Exception as e:
+            logger.error(f"❌ Failed to initialize YouTube Music API: {e}")
+            self.ytmusic = None
 
     async def extract_info(self, url: str) -> Optional[Dict]:
         """
@@ -58,18 +66,136 @@ class MediaExtractor:
             logger.error(f"Info extraction error for {url}: {str(e)}")
             return None
 
-    async def search(self, query: str, max_results: int = 5) -> list:
+    async def search(self, query: str, max_results: int = 5) -> List[Dict]:
         """
-        Search for media by query.
+        Search for MUSIC ONLY using YouTube Music API.
+        YouTube Music contains ONLY songs - no podcasts, movies, talk videos.
 
         Args:
             query: Search query string
             max_results: Maximum number of results to return
 
         Returns:
-            List of dictionaries with search results
+            List of dictionaries with search results (songs only)
         """
-        search_url = f"ytsearch{max_results}:{query}"
+        # Try YouTube Music API first, then fallback
+        if self.ytmusic:
+            try:
+                results = await self._ytmusic_search(query, max_results)
+                if results:
+                    logger.info(f"🎵 YouTube Music: '{query}' - {len(results)} songs")
+                    return results
+                else:
+                    logger.warning(f"YouTube Music returned 0 results for '{query}', using fallback")
+            except Exception as e:
+                logger.warning(f"YouTube Music error: {e}, using fallback")
+
+        # Fallback to yt-dlp search
+        return await self._fallback_search(query, max_results)
+
+    async def _ytmusic_search(self, query: str, max_results: int) -> List[Dict]:
+        """
+        YouTube Music API search implementation.
+
+        Args:
+            query: Search query
+            max_results: Max results
+
+        Returns:
+            List of results
+        """
+        loop = asyncio.get_event_loop()
+
+        # ✅ YouTube Music API - Returns ONLY songs!
+        search_results = await loop.run_in_executor(
+            None,
+            lambda: self.ytmusic.search(query, filter="songs", limit=max_results * 2)
+        )
+
+        if not search_results:
+            return []
+
+        results = []
+        for item in search_results:
+            try:
+                # YouTube Music returns songs with videoId
+                video_id = item.get('videoId')
+                if not video_id:
+                    continue
+
+                # Build YouTube URL from video ID
+                url = f"https://www.youtube.com/watch?v={video_id}"
+
+                # Get title and artist
+                title = item.get('title', 'Unknown')
+                artists = item.get('artists', [])
+                artist_name = artists[0].get('name', 'Unknown') if artists else 'Unknown'
+
+                # Duration (in seconds)
+                duration_text = item.get('duration', '0:00')
+                duration = self._parse_duration(duration_text)
+
+                # ✅ Safety filter: only 1-10 minute songs (most music)
+                if duration < 60 or duration > 600:
+                    logger.debug(f"⏭️ Filtered: {title} - {artist_name} ({duration}s)")
+                    continue
+
+                # Get thumbnail
+                thumbnails = item.get('thumbnails', [])
+                thumbnail = thumbnails[-1].get('url') if thumbnails else None
+
+                results.append({
+                    "title": f"{title} - {artist_name}",
+                    "url": url,
+                    "duration": duration,
+                    "thumbnail": thumbnail,
+                    "uploader": artist_name,
+                })
+
+                # Stop when we have enough
+                if len(results) >= max_results:
+                    break
+
+            except Exception as e:
+                logger.warning(f"Error processing YT Music result: {e}")
+                continue
+
+        return results
+
+    def _parse_duration(self, duration_text: str) -> int:
+        """
+        Parse duration string (MM:SS or H:MM:SS) to seconds.
+
+        Args:
+            duration_text: Duration string like "3:45" or "1:23:45"
+
+        Returns:
+            Duration in seconds
+        """
+        try:
+            parts = duration_text.split(':')
+            if len(parts) == 2:  # MM:SS
+                return int(parts[0]) * 60 + int(parts[1])
+            elif len(parts) == 3:  # H:MM:SS
+                return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+            return 0
+        except:
+            return 0
+
+    async def _fallback_search(self, query: str, max_results: int = 5) -> List[Dict]:
+        """
+        Fallback search using yt-dlp with music-focused filters.
+        Used when YouTube Music API fails.
+
+        Args:
+            query: Search query
+            max_results: Maximum results
+
+        Returns:
+            List of search results (music only)
+        """
+        # Search with more results to account for filtering
+        search_url = f"ytsearch{max_results * 4}:{query}"
 
         loop = asyncio.get_event_loop()
 
@@ -81,21 +207,49 @@ class MediaExtractor:
                 )
 
                 if not info or "entries" not in info:
+                    logger.warning(f"No entries found for '{query}'")
                     return []
 
                 results = []
                 for entry in info["entries"]:
-                    if entry:
-                        results.append({
-                            "title": entry.get("title", "Unknown"),
-                            "url": entry.get("webpage_url", entry.get("url")),
-                            "duration": entry.get("duration", 0),
-                            "thumbnail": entry.get("thumbnail"),
-                            "uploader": entry.get("uploader", "Unknown"),
-                        })
+                    if not entry:
+                        continue
 
+                    duration = entry.get("duration", 0)
+                    title = entry.get("title", "").lower()
+
+                    # More lenient duration filter: 30s - 12 minutes
+                    # (some songs are shorter, some live versions longer)
+                    if duration < 30 or duration > 720:
+                        logger.debug(f"Duration filter: {entry.get('title')} ({duration}s)")
+                        continue
+
+                    # Exclude non-music keywords (less strict for fallback)
+                    exclude_keywords = [
+                        'podcast', 'interview', 'trailer',
+                        'teaser', 'news', 'episode', 'gameplay',
+                        'walkthrough', 'tutorial', 'full movie', 'full album',
+                        'qism', 'seriya', 'film'
+                    ]
+
+                    if any(keyword in title for keyword in exclude_keywords):
+                        logger.debug(f"Keyword filter: {entry.get('title')}")
+                        continue
+
+                    results.append({
+                        "title": entry.get("title", "Unknown"),
+                        "url": entry.get("webpage_url", entry.get("url")),
+                        "duration": duration,
+                        "thumbnail": entry.get("thumbnail"),
+                        "uploader": entry.get("uploader", "Unknown"),
+                    })
+
+                    if len(results) >= max_results:
+                        break
+
+                logger.info(f"🔍 Fallback search: '{query}' - {len(results)} results found")
                 return results
 
         except Exception as e:
-            logger.error(f"Search error for '{query}': {str(e)}")
+            logger.error(f"Fallback search error for '{query}': {str(e)}")
             return []

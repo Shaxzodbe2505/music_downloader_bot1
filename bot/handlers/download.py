@@ -12,12 +12,14 @@ from aiogram.fsm.state import State, StatesGroup
 
 from bot.keyboards.quality import get_download_markup
 from bot.keyboards.search_results import get_search_results_markup
+from bot.keyboards.subscription import get_subscription_keyboard, get_subscription_message
 from bot.config.constants import MESSAGES
 from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.utils.url_cache import url_cache
 from bot.utils.audio_cache import audio_cache
 from bot.utils.search_cache import search_cache
+from bot.utils.subscription_check import check_user_subscription
 from bot.handlers.movies import MovieBrowsingStates
 from bot.utils.media_resolver_yt import resolve_media
 
@@ -93,6 +95,17 @@ async def handle_text(message: Message, state: FSMContext):
     if current_state == MovieBrowsingStates.browsing_movies:
         return  # Ignore music search in movies mode
 
+    # ✅ Check subscription before allowing music/video search
+    user_id = message.from_user.id
+    is_subscribed = await check_user_subscription(message.bot, user_id)
+
+    if not is_subscribed:
+        await message.answer(
+            get_subscription_message(),
+            reply_markup=get_subscription_keyboard()
+        )
+        return
+
     text = message.text.strip()
 
     # Check if it's a URL
@@ -121,7 +134,7 @@ async def handle_text(message: Message, state: FSMContext):
             except Exception as e:
                 logger.error(f"Instagram download error: {e}")
                 # Escape special characters for Markdown
-                error_text = str(e)[:100].replace('_', '\\_').replace('*', '\\*').replace('[', '\\[').replace('`',
+                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`',
                                                                                                               '\\`')
                 try:
                     await status_msg.edit_text(
@@ -264,6 +277,16 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
 
     url_id = data_parts[1]
 
+    # ✅ Close tugmasi bosilganda qidiruv natijalarini o'chirish
+    if url_id == "close":
+        try:
+            await callback.message.delete()
+            await callback.answer("❌ Qidiruv natijalari yopildi")
+        except Exception as e:
+            logger.error(f"Error deleting search results: {e}")
+            await callback.answer("Xatolik yuz berdi", show_alert=True)
+        return
+
     # Retrieve URL from cache
     url = url_cache.get(url_id)
     if not url:
@@ -321,7 +344,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
     except Exception as e:
         logger.error(f"Search result download error: {e}")
         # Escape special characters for Markdown
-        error_text = str(e)[:100].replace('_', '\\_').replace('*', '\\*').replace('[', '\\[').replace('`', '\\`')
+        error_text = str(e)[:100].replace('_', '\\_').replace('', '\\').replace('[', '\\[').replace('`', '\\`')
         await download_msg.edit_text(
             f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
             parse_mode=None
@@ -420,7 +443,7 @@ async def handle_download_callback(callback: CallbackQuery, state: FSMContext):
     except Exception as e:
         logger.error(f"Download error: {e}")
         # Escape special characters for Markdown
-        error_text = str(e)[:100].replace('_', '\\_').replace('*', '\\*').replace('[', '\\[').replace('`', '\\`')
+        error_text = str(e)[:100].replace('_', '\\_').replace(' ', ' ').replace('[', '\\[').replace('`', '\\`')
         await callback.message.answer(
             f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
             parse_mode=None  # Disable Markdown for error messages

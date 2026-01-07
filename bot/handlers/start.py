@@ -5,6 +5,8 @@ from aiogram.filters import CommandStart, Command
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.fsm.context import FSMContext
 from bot.keyboards.main_menu import get_main_menu
+from bot.keyboards.subscription import get_subscription_keyboard
+from bot.utils.subscription_check import check_user_subscription
 
 router = Router()
 
@@ -69,6 +71,20 @@ async def button_help(message: Message):
     await command_help(message)
 
 
+@router.message(F.text == "🎵 Musiqa")
+async def button_music(message: Message, state: FSMContext):
+    """Handle music mode button - return to music mode from movies."""
+    # Clear movie browsing state
+    await state.clear()
+
+    await message.answer(
+        "🎵 **Musiqa rejimiga qaytdingiz!**\n\n"
+        "Endi musiqa qidirishingiz, YouTube/Instagram linklar yuborishingiz mumkin.\n\n"
+        "💡 Musiqa nomini yozing yoki link yuboring!",
+        reply_markup=get_main_menu(show_music=False)  # Show Movies button
+    )
+
+
 @router.message(F.text == "📊 Statistika")
 async def button_stats(message: Message):
     """Handle stats button."""
@@ -80,7 +96,7 @@ async def button_stats(message: Message):
 📊 **Bot Statistikasi**
 
 🎬 Kinolar: **{total_movies} ta**
-🎵 Musiqalar: **Cheksiz** 
+🎵 Musiqalar: **Cheksiz**
 ⚡️ Tezlik: **Ultra tez**
 
 
@@ -310,3 +326,47 @@ def get_back_keyboard() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="🔙 Orqaga", callback_data="back_start")
     return builder.as_markup()
+
+
+@router.callback_query(F.data == "check_subscription")
+async def callback_check_subscription(callback: CallbackQuery):
+    """Handle subscription check button."""
+    await callback.answer("✅ Obuna tekshirilmoqda...")
+
+    user_id = callback.from_user.id
+    bot = callback.bot
+
+    # Check if user is subscribed to all active channels
+    is_subscribed = await check_user_subscription(bot, user_id)
+
+    if is_subscribed:
+        # User is subscribed to all channels - allow access
+        await callback.message.edit_text(
+            "✅ **Obuna tasdiqlandi!**\n\n"
+            "Barcha faol kanallarga obuna bo'lgansiz.\n"
+            "Endi botdan to'liq foydalanishingiz mumkin! 🎉"
+        )
+        # Delete the verification message after 2 seconds
+        import asyncio
+        await asyncio.sleep(2)
+        try:
+            await callback.message.delete()
+        except:
+            pass
+    else:
+        # User is not subscribed to at least one channel
+        from bot.utils.subscription_check import get_unsubscribed_channels
+
+        unsubscribed = await get_unsubscribed_channels(bot, user_id)
+
+        if unsubscribed:
+            channels_list = "\n".join([f"• {title}" for title, _ in unsubscribed])
+            await callback.answer(
+                "❌ Hali barcha kanallarga obuna bo'lmadingiz!",
+                show_alert=True
+            )
+        else:
+            await callback.answer(
+                "❌ Obunani tekshirishda xatolik!",
+                show_alert=True
+            )
