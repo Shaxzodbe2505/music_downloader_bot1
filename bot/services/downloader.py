@@ -83,15 +83,10 @@ class MediaDownloader:
         }
 
         if mode == "audio":
-            # ✅ Audio mode - Get AUDIO-ONLY streams (no FFmpeg needed!)
-            # bestaudio* = audio-only streams
-            # Telegram supports: m4a, webm, opus, mp3, ogg
-            ydl_opts['format'] = 'bestaudio*'
-
-            # NO post-processing (no FFmpeg required!)
-            ydl_opts['postprocessors'] = []
-            ydl_opts['writethumbnail'] = False
-            ydl_opts['writesubtitles'] = False
+            # ✅ Audio mode - Simple approach, no format specification
+            # yt-dlp will automatically choose the best available format
+            # No postprocessors needed - we'll take whatever format is available
+            pass  # Use default behavior
         else:
             # Video mode - Format 18 (360p MP4) - eng tezkor va barqaror
             ydl_opts['format'] = '18/best[height<=480][ext=mp4]/best[ext=mp4]/best'

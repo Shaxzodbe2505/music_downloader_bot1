@@ -20,6 +20,9 @@ def _get_admin_ids() -> Set[int]:
 class Settings:
     """Application configuration from environment variables."""
 
+    # Base directory (project root)
+    BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent
+
     # Bot credentials
     BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
 
