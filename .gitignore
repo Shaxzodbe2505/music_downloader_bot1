@@ -122,7 +122,7 @@ docker-compose.override.yml
 .ytdlp-cache/
 .yt-dlp-cache/
 
-# --- Cookies (SENSITIVE!) ---
-cookies.txt
-*.cookies
-*.cookie
+## --- Cookies (SENSITIVE!) ---
+#cookies.txt
+#*.cookies
+#*.cookie
