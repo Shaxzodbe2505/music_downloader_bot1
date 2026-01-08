@@ -16,6 +16,7 @@ from bot.keyboards.subscription import get_subscription_keyboard, get_subscripti
 from bot.config.constants import MESSAGES
 from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
+from bot.services.instagram_downloader import InstagramDownloader
 from bot.utils.url_cache import url_cache
 from bot.utils.audio_cache import audio_cache
 from bot.utils.search_cache import search_cache
@@ -110,14 +111,18 @@ async def handle_text(message: Message, state: FSMContext):
 
     # Check if it's a URL
     if text.startswith(("http://", "https://", "www.")):
-        # Instagram linklar uchun to'g'ridan-to'g'ri video yuklab berish
+        # Instagram linklar uchun instaloader orqali yuklab berish (NO COOKIES!)
         if is_instagram_url(text):
             status_msg = await message.answer(MESSAGES["downloading"])
             file_path = None
 
             try:
-                downloader = MediaDownloader()
-                result = await downloader.download(text, mode="video")
+                from bot.config.settings import settings
+                ig_downloader = InstagramDownloader()
+                result = await ig_downloader.download(text, settings.DOWNLOADS_PATH)
+
+                if not result:
+                    raise Exception("Instagram yuklab bo'lmadi")
 
                 file_path = result["file_path"]
                 title = result["title"]
