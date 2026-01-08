@@ -18,11 +18,9 @@ class TelegramMusicSearch:
         # List of public music channels to search
         # Add more channels as needed
         self.music_channels = [
-            "@mp3_musikalar",
-            "@uzbek_music_mp3",
-            "@music_world_uz",
-            "@top_music_uz",
-            "@yangi_qoshiqlar",
+            "@turtkul_bass",
+            "https://t.me/bassmuzic_azeri_Turkcha",
+            "@TURTKUL_CLUB_BOMBA_MUZIKA_MUSIC"
         ]
 
         logger.info(f"✅ Telegram music search initialized with {len(self.music_channels)} channels")
