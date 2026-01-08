@@ -13,8 +13,8 @@ class CobaltDownloader:
     """Download YouTube videos/audio using cobalt.tools API."""
 
     def __init__(self):
-        # Cobalt.tools public API endpoint
-        self.api_url = "https://api.cobalt.tools/api/json"
+        # Cobalt.tools public API endpoint (v10)
+        self.api_url = "https://api.cobalt.tools/"
         logger.info("✅ Cobalt.tools downloader initialized")
 
     async def download(self, url: str, mode: str, downloads_path: Path) -> Optional[Dict]:
@@ -35,18 +35,25 @@ class CobaltDownloader:
         loop = asyncio.get_event_loop()
 
         try:
-            # Step 1: Request download link from cobalt.tools
-            payload = {
-                "url": url,
-                "vCodec": "h264",
-                "vQuality": "480",
-                "aFormat": "mp3" if mode == "audio" else "best",
-                "isAudioOnly": mode == "audio"
-            }
+            # Step 1: Request download link from cobalt.tools API v10
+            if mode == "audio":
+                payload = {
+                    "url": url,
+                    "isAudioOnly": True,
+                    "audioFormat": "mp3",
+                    "filenameStyle": "basic"
+                }
+            else:
+                payload = {
+                    "url": url,
+                    "videoQuality": "480",
+                    "filenameStyle": "basic"
+                }
 
             headers = {
                 "Accept": "application/json",
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
             }
 
             logger.info(f"Requesting cobalt.tools for {url} (mode: {mode})")
@@ -62,10 +69,12 @@ class CobaltDownloader:
                 )
             )
 
-            response.raise_for_status()
-            data = response.json()
+            if response.status_code != 200:
+                logger.error(f"Cobalt API returned {response.status_code}: {response.text[:200]}")
+                return None
 
-            logger.info(f"Cobalt response: {data.get('status')}")
+            data = response.json()
+            logger.info(f"Cobalt response status: {data.get('status')}")
 
             # Check response status
             if data.get("status") != "stream" and data.get("status") != "redirect":

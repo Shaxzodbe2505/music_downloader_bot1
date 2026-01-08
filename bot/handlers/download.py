@@ -17,7 +17,7 @@ from bot.config.constants import MESSAGES
 from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.services.instagram_downloader import InstagramDownloader
-from bot.services.cobalt_downloader import CobaltDownloader
+from bot.services.youtube_proxy_downloader import YouTubeProxyDownloader
 from bot.utils.url_cache import url_cache
 from bot.utils.audio_cache import audio_cache
 from bot.utils.search_cache import search_cache
@@ -208,18 +208,18 @@ async def handle_text(message: Message, state: FSMContext):
             status_msg = await message.answer(MESSAGES["downloading"])
             file_path = None
             try:
-                # ✅ YouTube uchun cobalt.tools ishlatish
+                # ✅ YouTube uchun proxy downloader ishlatish
                 if is_youtube_url(text):
                     from bot.config.settings import settings
-                    cobalt = CobaltDownloader()
+                    yt_downloader = YouTubeProxyDownloader()
 
                     # Try video first, then audio
-                    result = await cobalt.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
+                    result = await yt_downloader.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
                     if not result:
-                        result = await cobalt.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+                        result = await yt_downloader.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
                     if not result:
-                        raise Exception("Cobalt.tools yuklab bo'lmadi")
+                        raise Exception("YouTube yuklab bo'lmadi")
                 else:
                     # Boshqa linklar uchun oddiy downloader
                     downloader = MediaDownloader()
@@ -343,14 +343,14 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
 
     file_path = None
     try:
-        # ✅ YouTube uchun cobalt.tools ishlatish (block yo'q!)
+        # ✅ YouTube uchun proxy downloader ishlatish (block yo'q!)
         if is_youtube_url(url):
             from bot.config.settings import settings
-            cobalt = CobaltDownloader()
-            result = await cobalt.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+            yt_downloader = YouTubeProxyDownloader()
+            result = await yt_downloader.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
             if not result:
-                raise Exception("Cobalt.tools yuklab bo'lmadi")
+                raise Exception("YouTube yuklab bo'lmadi")
         else:
             # Boshqa linklar uchun oddiy downloader
             downloader = MediaDownloader()
