@@ -102,13 +102,17 @@ class RapidAPIYouTubeDownloader:
 
         data = response.json()
 
-        # Check response status
-        if data.get("status") == "processing":
-            # Video is being processed, wait and retry
-            logger.info(f"Video is processing, waiting 3 seconds...")
-            await asyncio.sleep(3)
+        # ✅ O'jarlik bilan kutish - "processing" bo'lsa 30 soniyagacha retry qilamiz!
+        max_retries = 10  # 10 marta urinish (3s x 10 = 30s)
+        retry_count = 0
 
-            # Retry request
+        while data.get("status") == "processing" and retry_count < max_retries:
+            retry_count += 1
+            wait_time = 3  # 3 soniya kutish
+            logger.info(f"🔄 Video processing... retry {retry_count}/{max_retries} (waiting {wait_time}s)")
+            await asyncio.sleep(wait_time)
+
+            # Qayta so'rov yuborish
             response = await loop.run_in_executor(
                 None,
                 lambda: requests.get(
@@ -121,10 +125,16 @@ class RapidAPIYouTubeDownloader:
 
             if response.status_code == 200:
                 data = response.json()
+                # Agar "ok" bo'lsa, loopdan chiqamiz
+                if data.get("status") == "ok":
+                    logger.info(f"✅ Video ready after {retry_count} retries!")
+                    break
+            else:
+                logger.warning(f"Retry {retry_count} failed with status {response.status_code}")
 
         # Check if conversion successful
         if data.get("status") != "ok":
-            logger.error(f"RapidAPI returned error: {data}")
+            logger.error(f"RapidAPI failed after {retry_count} retries. Status: {data.get('status')}")
             return None
 
         download_url = data.get("link")
