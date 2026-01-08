@@ -85,13 +85,24 @@ class MediaDownloader:
         }
 
         if mode == "audio":
-            # ✅ Audio mode - Simple approach, no format specification
-            # yt-dlp will automatically choose the best available format
-            # No postprocessors needed - we'll take whatever format is available
-            pass  # Use default behavior
+            # ✅ Audio mode - be flexible, accept any audio format
+            ydl_opts['format'] = 'bestaudio/best'
+            # Extract audio if video-only format is selected
+            ydl_opts['postprocessors'] = [{
+                'key': 'FFmpegExtractAudio',
+                'preferredcodec': 'm4a',
+                'preferredquality': '192',
+            }]
         else:
-            # Video mode - Format 18 (360p MP4) - eng tezkor va barqaror
-            ydl_opts['format'] = '18/best[height<=480][ext=mp4]/best[ext=mp4]/best'
+            # ✅ Video mode - very flexible format selection for server compatibility
+            # Try multiple formats in order of preference
+            ydl_opts['format'] = (
+                'best[height<=480][ext=mp4]/'  # 480p MP4 if available
+                'best[height<=720][ext=mp4]/'  # 720p MP4 if available
+                'bestvideo[ext=mp4]+bestaudio[ext=m4a]/'  # Merge video+audio
+                'best[ext=mp4]/'  # Any MP4
+                'best'  # Any format as last resort
+            )
 
         loop = asyncio.get_event_loop()
 
