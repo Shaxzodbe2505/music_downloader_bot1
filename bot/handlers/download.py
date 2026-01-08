@@ -17,6 +17,7 @@ from bot.config.constants import MESSAGES
 from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.services.instagram_downloader import InstagramDownloader
+from bot.services.cobalt_downloader import CobaltDownloader
 from bot.utils.url_cache import url_cache
 from bot.utils.audio_cache import audio_cache
 from bot.utils.search_cache import search_cache
@@ -36,6 +37,11 @@ def is_instagram_url(url: str) -> bool:
     """Check if URL is from Instagram."""
     instagram_domains = ["instagram.com", "www.instagram.com"]
     return any(domain in url.lower() for domain in instagram_domains)
+
+def is_youtube_url(url: str) -> bool:
+    """Check if URL is from YouTube."""
+    youtube_domains = ["youtube.com", "www.youtube.com", "youtu.be", "m.youtube.com"]
+    return any(domain in url.lower() for domain in youtube_domains)
 
 def is_facebook_or_pinterest_url(url: str) -> bool:
     """Check if URL is from Facebook or Pinterest."""
@@ -202,17 +208,31 @@ async def handle_text(message: Message, state: FSMContext):
             status_msg = await message.answer(MESSAGES["downloading"])
             file_path = None
             try:
-                downloader = MediaDownloader()
+                # ✅ YouTube uchun cobalt.tools ishlatish
+                if is_youtube_url(text):
+                    from bot.config.settings import settings
+                    cobalt = CobaltDownloader()
 
-                # 1) Video sifatida urinamiz
-                try:
-                    result = await downloader.download(text, mode="video")
-                except Exception:
-                    result = None
+                    # Try video first, then audio
+                    result = await cobalt.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
+                    if not result:
+                        result = await cobalt.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
-                # 2) Agar video bo'lmasa, audio sifatida urinamiz
-                if not result:
-                    result = await downloader.download(text, mode="audio")
+                    if not result:
+                        raise Exception("Cobalt.tools yuklab bo'lmadi")
+                else:
+                    # Boshqa linklar uchun oddiy downloader
+                    downloader = MediaDownloader()
+
+                    # 1) Video sifatida urinamiz
+                    try:
+                        result = await downloader.download(text, mode="video")
+                    except Exception:
+                        result = None
+
+                    # 2) Agar video bo'lmasa, audio sifatida urinamiz
+                    if not result:
+                        result = await downloader.download(text, mode="audio")
 
                 file_path = result["file_path"]
                 title = result.get("title", "Media")
@@ -323,9 +343,18 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
 
     file_path = None
     try:
-        # Qidiruv natijasi uchun avtomatik audio yuklab berish
-        downloader = MediaDownloader()
-        result = await downloader.download(url, mode="audio")
+        # ✅ YouTube uchun cobalt.tools ishlatish (block yo'q!)
+        if is_youtube_url(url):
+            from bot.config.settings import settings
+            cobalt = CobaltDownloader()
+            result = await cobalt.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+
+            if not result:
+                raise Exception("Cobalt.tools yuklab bo'lmadi")
+        else:
+            # Boshqa linklar uchun oddiy downloader
+            downloader = MediaDownloader()
+            result = await downloader.download(url, mode="audio")
 
         file_path = result["file_path"]
         title = result["title"]
