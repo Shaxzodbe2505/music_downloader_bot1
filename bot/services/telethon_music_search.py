@@ -26,15 +26,12 @@ class TelethonMusicSearch:
         # Create Telethon client
         self.client = TelegramClient('music_bot_session', self.api_id, self.api_hash)
 
-        # List of public music channels to search
+        # List of public music channels to search (REAL channels!)
         self.music_channels = [
-            "@mp3_musikalar",
-            "@uzbek_music_mp3",
-            "@music_world_uz",
-            "@top_music_uz",
-            "@yangi_qoshiqlar",
-            "@uzmusic_mp3",
-            "@music_download_uz",
+            "TURTKUL_CLUB_BOMBA_MUZIKA_MUSIC",
+            "bassmuzic_azeri_Turkcha",
+            "Turtkul_Bassmuzic_Ruscha_Kocha",
+            "turtkul_bass",
         ]
 
         logger.info(f"✅ Telethon music search initialized with {len(self.music_channels)} channels")
