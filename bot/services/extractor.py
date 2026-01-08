@@ -1,11 +1,12 @@
 # bot/services/extractor.py
-"""Media extraction service using YouTube Music API for music-only search."""
+"""Media extraction service - Telegram channels + YouTube Music fallback."""
 import asyncio
 import logging
 from typing import Dict, Optional, List
 import yt_dlp
 from ytmusicapi import YTMusic
 from bot.services.scrapingbee_search import ScrapingBeeSearch
+from bot.services.telethon_music_search import TelethonMusicSearch
 
 logger = logging.getLogger(__name__)
 
@@ -61,13 +62,13 @@ class MediaExtractor:
         else:
             logger.info("ℹ️ Extractor: No cookies.txt - Instagram will work, YouTube may have issues")
 
-        # Initialize ScrapingBee search (primary, bypasses YouTube blocks)
+        # Initialize Telethon search (primary - Telegram channels, no blocks!)
         try:
-            self.scrapingbee = ScrapingBeeSearch()
-            logger.info("✅ ScrapingBee search initialized")
+            self.telethon = TelethonMusicSearch()
+            logger.info("✅ Telethon music search initialized (primary)")
         except Exception as e:
-            logger.error(f"❌ Failed to initialize ScrapingBee: {e}")
-            self.scrapingbee = None
+            logger.error(f"❌ Failed to initialize Telethon: {e}")
+            self.telethon = None
 
         # Initialize YouTube Music API (fallback)
         try:
@@ -115,7 +116,7 @@ class MediaExtractor:
 
     async def search(self, query: str, max_results: int = 5) -> List[Dict]:
         """
-        Search for music/videos using ScrapingBee API (bypasses YouTube blocks).
+        Search for music - Telegram channels first, then YouTube Music.
 
         Args:
             query: Search query string
@@ -124,17 +125,23 @@ class MediaExtractor:
         Returns:
             List of dictionaries with search results
         """
-        # ✅ ScrapingBee disabled - API not working properly
-        # if self.scrapingbee:
-        #     try:
-        #         results = await self.scrapingbee.search(query, max_results)
-        #         if results:
-        #             logger.info(f"🔥 ScrapingBee: '{query}' - {len(results)} results")
-        #             return results
-        #     except Exception as e:
-        #         logger.warning(f"ScrapingBee error: {e}, trying fallback")
+        # ✅ Priority 1: Telethon Telegram channels (no blocks, instant!)
+        if self.telethon and self.telethon.client:
+            try:
+                # Start Telethon if not started
+                if not self.telethon.client.is_connected():
+                    await self.telethon.start()
 
-        # Priority 1: YouTube Music API (works well for music)
+                results = await self.telethon.search(query, max_results)
+                if results:
+                    logger.info(f"📱 Telegram channels: '{query}' - {len(results)} results")
+                    return results
+                else:
+                    logger.warning(f"Telegram returned 0 results for '{query}', trying fallback")
+            except Exception as e:
+                logger.warning(f"Telethon error: {e}, trying fallback")
+
+        # Priority 2: YouTube Music API (works well for music)
         if self.ytmusic:
             try:
                 results = await self._ytmusic_search(query, max_results)
