@@ -5,6 +5,7 @@ import logging
 from typing import Dict, Optional, List
 import yt_dlp
 from ytmusicapi import YTMusic
+from bot.services.scrapingbee_search import ScrapingBeeSearch
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +61,18 @@ class MediaExtractor:
         else:
             logger.info("ℹ️ Extractor: No cookies.txt - Instagram will work, YouTube may have issues")
 
-        # Initialize YouTube Music API (no auth needed for search)
+        # Initialize ScrapingBee search (primary, bypasses YouTube blocks)
+        try:
+            self.scrapingbee = ScrapingBeeSearch()
+            logger.info("✅ ScrapingBee search initialized")
+        except Exception as e:
+            logger.error(f"❌ Failed to initialize ScrapingBee: {e}")
+            self.scrapingbee = None
+
+        # Initialize YouTube Music API (fallback)
         try:
             self.ytmusic = YTMusic()
-            logger.info("✅ YouTube Music API initialized")
+            logger.info("✅ YouTube Music API initialized (fallback)")
         except Exception as e:
             logger.error(f"❌ Failed to initialize YouTube Music API: {e}")
             self.ytmusic = None
@@ -106,17 +115,28 @@ class MediaExtractor:
 
     async def search(self, query: str, max_results: int = 5) -> List[Dict]:
         """
-        Search for MUSIC ONLY using YouTube Music API.
-        YouTube Music contains ONLY songs - no podcasts, movies, talk videos.
+        Search for music/videos using ScrapingBee API (bypasses YouTube blocks).
 
         Args:
             query: Search query string
             max_results: Maximum number of results to return
 
         Returns:
-            List of dictionaries with search results (songs only)
+            List of dictionaries with search results
         """
-        # Try YouTube Music API first, then fallback
+        # ✅ Priority 1: ScrapingBee API (bypasses YouTube blocks!)
+        if self.scrapingbee:
+            try:
+                results = await self.scrapingbee.search(query, max_results)
+                if results:
+                    logger.info(f"🔥 ScrapingBee: '{query}' - {len(results)} results")
+                    return results
+                else:
+                    logger.warning(f"ScrapingBee returned 0 results for '{query}', trying fallback")
+            except Exception as e:
+                logger.warning(f"ScrapingBee error: {e}, trying fallback")
+
+        # Priority 2: YouTube Music API
         if self.ytmusic:
             try:
                 results = await self._ytmusic_search(query, max_results)
@@ -124,11 +144,11 @@ class MediaExtractor:
                     logger.info(f"🎵 YouTube Music: '{query}' - {len(results)} songs")
                     return results
                 else:
-                    logger.warning(f"YouTube Music returned 0 results for '{query}', using fallback")
+                    logger.warning(f"YouTube Music returned 0 results for '{query}', using last fallback")
             except Exception as e:
-                logger.warning(f"YouTube Music error: {e}, using fallback")
+                logger.warning(f"YouTube Music error: {e}, using last fallback")
 
-        # Fallback to yt-dlp search
+        # Priority 3: yt-dlp search (last resort)
         return await self._fallback_search(query, max_results)
 
     async def _ytmusic_search(self, query: str, max_results: int) -> List[Dict]:
