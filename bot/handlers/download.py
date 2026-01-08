@@ -18,6 +18,7 @@ from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.services.instagram_downloader import InstagramDownloader
 from bot.services.rapidapi_youtube import RapidAPIYouTubeDownloader
+from bot.services.youtube_proxy_downloader import YouTubeProxyDownloader
 from bot.utils.url_cache import url_cache
 from bot.utils.audio_cache import audio_cache
 from bot.utils.search_cache import search_cache
@@ -208,7 +209,7 @@ async def handle_text(message: Message, state: FSMContext):
             status_msg = await message.answer(MESSAGES["downloading"])
             file_path = None
             try:
-                # ✅ YouTube uchun RapidAPI ishlatish
+                # ✅ YouTube uchun RapidAPI + fallback
                 if is_youtube_url(text):
                     from bot.config.settings import settings
                     yt_downloader = RapidAPIYouTubeDownloader()
@@ -217,6 +218,12 @@ async def handle_text(message: Message, state: FSMContext):
                     result = await yt_downloader.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
                     if not result:
                         result = await yt_downloader.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+
+                    # Fallback to yt-dlp
+                    if not result:
+                        logger.warning("RapidAPI failed, trying yt-dlp fallback...")
+                        yt_proxy = YouTubeProxyDownloader()
+                        result = await yt_proxy.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
                     if not result:
                         raise Exception("YouTube yuklab bo'lmadi")
@@ -343,14 +350,23 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
 
     file_path = None
     try:
-        # ✅ YouTube uchun RapidAPI ishlatish (100% ishlaydi!)
+        # ✅ YouTube uchun RapidAPI ishlatish, fallback yt-dlp
         if is_youtube_url(url):
             from bot.config.settings import settings
+
+            # Try RapidAPI first
             yt_downloader = RapidAPIYouTubeDownloader()
             result = await yt_downloader.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
+            # Fallback to yt-dlp if RapidAPI fails
             if not result:
-                raise Exception("YouTube yuklab bo'lmadi")
+                logger.warning("RapidAPI failed, trying yt-dlp fallback...")
+                from bot.services.youtube_proxy_downloader import YouTubeProxyDownloader
+                yt_proxy = YouTubeProxyDownloader()
+                result = await yt_proxy.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+
+                if not result:
+                    raise Exception("YouTube yuklab bo'lmadi (RapidAPI va yt-dlp)")
         else:
             # Boshqa linklar uchun oddiy downloader
             downloader = MediaDownloader()

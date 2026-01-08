@@ -134,14 +134,44 @@ class RapidAPIYouTubeDownloader:
             logger.error("No download URL from RapidAPI")
             return None
 
-        # Step 2: Download file
+        # Step 2: Download file with retry on 404
         logger.info(f"Downloading audio from RapidAPI URL...")
-        file_response = await loop.run_in_executor(
-            None,
-            lambda: requests.get(download_url, timeout=120, stream=True)
-        )
 
-        file_response.raise_for_status()
+        # Try to download, retry once if 404
+        for attempt in range(2):
+            try:
+                file_response = await loop.run_in_executor(
+                    None,
+                    lambda: requests.get(download_url, timeout=120, stream=True)
+                )
+                file_response.raise_for_status()
+                break  # Success, exit loop
+            except requests.exceptions.HTTPError as e:
+                if e.response.status_code == 404 and attempt == 0:
+                    # Link expired, request new link
+                    logger.warning("Download link expired (404), requesting new link...")
+                    await asyncio.sleep(2)
+
+                    # Request new link
+                    response = await loop.run_in_executor(
+                        None,
+                        lambda: requests.get(
+                            self.audio_api,
+                            headers=headers,
+                            params=params,
+                            timeout=30
+                        )
+                    )
+
+                    if response.status_code == 200:
+                        data = response.json()
+                        if data.get("status") == "ok":
+                            download_url = data.get("link")
+                            if not download_url:
+                                raise Exception("No download URL after retry")
+                            continue  # Retry download
+
+                raise  # Re-raise if retry didn't help
 
         # Save file
         file_path = downloads_path / f"{file_id}.mp3"
