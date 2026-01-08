@@ -124,19 +124,17 @@ class MediaExtractor:
         Returns:
             List of dictionaries with search results
         """
-        # ✅ Priority 1: ScrapingBee API (bypasses YouTube blocks!)
-        if self.scrapingbee:
-            try:
-                results = await self.scrapingbee.search(query, max_results)
-                if results:
-                    logger.info(f"🔥 ScrapingBee: '{query}' - {len(results)} results")
-                    return results
-                else:
-                    logger.warning(f"ScrapingBee returned 0 results for '{query}', trying fallback")
-            except Exception as e:
-                logger.warning(f"ScrapingBee error: {e}, trying fallback")
+        # ✅ ScrapingBee disabled - API not working properly
+        # if self.scrapingbee:
+        #     try:
+        #         results = await self.scrapingbee.search(query, max_results)
+        #         if results:
+        #             logger.info(f"🔥 ScrapingBee: '{query}' - {len(results)} results")
+        #             return results
+        #     except Exception as e:
+        #         logger.warning(f"ScrapingBee error: {e}, trying fallback")
 
-        # Priority 2: YouTube Music API
+        # Priority 1: YouTube Music API (works well for music)
         if self.ytmusic:
             try:
                 results = await self._ytmusic_search(query, max_results)

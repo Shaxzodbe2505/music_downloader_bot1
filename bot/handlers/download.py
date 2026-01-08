@@ -17,7 +17,7 @@ from bot.config.constants import MESSAGES
 from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.services.instagram_downloader import InstagramDownloader
-from bot.services.youtube_proxy_downloader import YouTubeProxyDownloader
+from bot.services.rapidapi_youtube import RapidAPIYouTubeDownloader
 from bot.utils.url_cache import url_cache
 from bot.utils.audio_cache import audio_cache
 from bot.utils.search_cache import search_cache
@@ -208,10 +208,10 @@ async def handle_text(message: Message, state: FSMContext):
             status_msg = await message.answer(MESSAGES["downloading"])
             file_path = None
             try:
-                # ✅ YouTube uchun proxy downloader ishlatish
+                # ✅ YouTube uchun RapidAPI ishlatish
                 if is_youtube_url(text):
                     from bot.config.settings import settings
-                    yt_downloader = YouTubeProxyDownloader()
+                    yt_downloader = RapidAPIYouTubeDownloader()
 
                     # Try video first, then audio
                     result = await yt_downloader.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
@@ -343,10 +343,10 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
 
     file_path = None
     try:
-        # ✅ YouTube uchun proxy downloader ishlatish (block yo'q!)
+        # ✅ YouTube uchun RapidAPI ishlatish (100% ishlaydi!)
         if is_youtube_url(url):
             from bot.config.settings import settings
-            yt_downloader = YouTubeProxyDownloader()
+            yt_downloader = RapidAPIYouTubeDownloader()
             result = await yt_downloader.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
             if not result:

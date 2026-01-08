@@ -18,12 +18,20 @@ from bot.middleware.error_handler import ErrorHandlerMiddleware
 from bot.middleware.metrics import MetricsMiddleware
 from bot.utils.file_manager import FileManager
 
-# Configure logging
+# Configure logging with UTF-8 encoding for emoji support
+import sys
+
+# Set UTF-8 encoding for stdout/stderr on Windows
+if sys.platform == 'win32':
+    import io
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+
 logging.basicConfig(
     level=getattr(logging, settings.LOG_LEVEL),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     handlers=[
-        logging.FileHandler(settings.LOGS_PATH / "bot.log"),
+        logging.FileHandler(settings.LOGS_PATH / "bot.log", encoding='utf-8'),
         logging.StreamHandler(),
     ],
 )
