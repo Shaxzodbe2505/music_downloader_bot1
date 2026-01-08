@@ -43,6 +43,9 @@ class MediaExtractor:
                     'player_client': ['android', 'ios', 'mweb'],  # Mobile bypasses bot check
                     'skip': ['hls', 'dash'],
                     'player_skip': ['webpage', 'configs'],
+                },
+                'instagram': {
+                    'skip': ['login'],  # Skip login requirement for Instagram
                 }
             },
 
@@ -50,12 +53,12 @@ class MediaExtractor:
             'force_ipv4': True,
         }
 
-        # ✅ Add cookies if available
+        # ✅ Add cookies only for YouTube (Instagram works without cookies)
         if has_cookies:
             self.opts['cookiefile'] = str(cookies_path)
             logger.info(f"✅ Extractor using cookies: {cookies_path}")
         else:
-            logger.warning("⚠️ Extractor: No cookies.txt - may have issues on server")
+            logger.info("ℹ️ Extractor: No cookies.txt - Instagram will work, YouTube may have issues")
 
         # Initialize YouTube Music API (no auth needed for search)
         try:

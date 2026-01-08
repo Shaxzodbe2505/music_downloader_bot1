@@ -38,6 +38,9 @@ class MediaDownloader:
                     'player_client': ['android', 'ios', 'mweb'],  # Mobile clients bypass bot detection
                     'skip': ['hls', 'dash'],
                     'player_skip': ['webpage', 'configs'],  # Skip slow checks
+                },
+                'instagram': {
+                    'skip': ['login'],  # Skip login requirement for Instagram
                 }
             },
 
@@ -53,13 +56,12 @@ class MediaDownloader:
             'geo_bypass': True,
         }
 
-        # ✅ Add cookies if available (BEST way to bypass bot detection!)
+        # ✅ Add cookies only for YouTube (Instagram works without cookies)
         if has_cookies:
             self.opts_base['cookiefile'] = str(cookies_path)
             logger.info(f"✅ Using cookies file: {cookies_path}")
         else:
-            logger.warning("⚠️ No cookies.txt found - YouTube may block requests from server!")
-            logger.warning("💡 To fix: Export cookies from browser and save to cookies.txt")
+            logger.info("ℹ️ No cookies.txt - Instagram will work, YouTube may have issues")
 
     async def download(self, url: str, mode: str = "audio"):
         """
