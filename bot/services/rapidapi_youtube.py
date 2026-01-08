@@ -134,56 +134,13 @@ class RapidAPIYouTubeDownloader:
             logger.error("No download URL from RapidAPI")
             return None
 
-        # Step 2: Download file with retry on 404
-        logger.info(f"Downloading audio from RapidAPI URL...")
-
-        # Try to download, retry once if 404
-        for attempt in range(2):
-            try:
-                file_response = await loop.run_in_executor(
-                    None,
-                    lambda: requests.get(download_url, timeout=120, stream=True)
-                )
-                file_response.raise_for_status()
-                break  # Success, exit loop
-            except requests.exceptions.HTTPError as e:
-                if e.response.status_code == 404 and attempt == 0:
-                    # Link expired, request new link
-                    logger.warning("Download link expired (404), requesting new link...")
-                    await asyncio.sleep(2)
-
-                    # Request new link
-                    response = await loop.run_in_executor(
-                        None,
-                        lambda: requests.get(
-                            self.audio_api,
-                            headers=headers,
-                            params=params,
-                            timeout=30
-                        )
-                    )
-
-                    if response.status_code == 200:
-                        data = response.json()
-                        if data.get("status") == "ok":
-                            download_url = data.get("link")
-                            if not download_url:
-                                raise Exception("No download URL after retry")
-                            continue  # Retry download
-
-                raise  # Re-raise if retry didn't help
-
-        # Save file
-        file_path = downloads_path / f"{file_id}.mp3"
-        with open(file_path, 'wb') as f:
-            for chunk in file_response.iter_content(chunk_size=8192):
-                if chunk:
-                    f.write(chunk)
-
-        logger.info(f"✅ Downloaded via RapidAPI: {file_path}")
+        # ✅ Return direct URL - let Telegram download it!
+        # No need to download to server, Telegram bot API can send URLs directly
+        logger.info(f"✅ Got RapidAPI download URL: {title}")
 
         return {
-            "file_path": str(file_path),
+            "file_path": None,  # No local file
+            "direct_url": download_url,  # Direct URL for Telegram
             "title": title[:100],
             "duration": 0,
             "file_id": file_id,

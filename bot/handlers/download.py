@@ -371,16 +371,27 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
             downloader = MediaDownloader()
             result = await downloader.download(url, mode="audio")
 
-        file_path = result["file_path"]
         title = result["title"]
 
         # Send audio to user
-        audio_file = FSInputFile(file_path)
-        sent_message = await callback.message.answer_audio(
-            audio_file,
-            title=title,
-            caption=f"✅ {title}"
-        )
+        # ✅ Check if it's a direct URL (RapidAPI) or local file
+        if result.get("direct_url"):
+            # RapidAPI - send URL directly (Telegram downloads it)
+            sent_message = await callback.message.answer_audio(
+                result["direct_url"],
+                title=title,
+                caption=f"✅ {title}"
+            )
+            file_path = None  # No local file to cleanup
+        else:
+            # Local file - send from disk
+            file_path = result["file_path"]
+            audio_file = FSInputFile(file_path)
+            sent_message = await callback.message.answer_audio(
+                audio_file,
+                title=title,
+                caption=f"✅ {title}"
+            )
 
         # Cache the file_id for future instant sends!
         if sent_message.audio:
