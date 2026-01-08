@@ -82,6 +82,11 @@ class YouTubeProxyDownloader:
     ) -> Optional[Dict]:
         """Download with specific configuration."""
 
+        # Check for cookies file
+        from bot.config.settings import settings
+        cookies_path = settings.BASE_DIR / 'cookies.txt'
+        has_cookies = cookies_path.exists()
+
         ydl_opts = {
             'outtmpl': str(downloads_path / f"{file_id}.%(ext)s"),
             'quiet': True,
@@ -111,6 +116,11 @@ class YouTubeProxyDownloader:
             'no_check_certificates': True,
             'geo_bypass': True,
         }
+
+        # ✅ Add cookies if available (critical for avoiding bot detection!)
+        if has_cookies:
+            ydl_opts['cookiefile'] = str(cookies_path)
+            logger.info(f"Using cookies with proxy downloader")
 
         # Add proxy if available
         if proxy:
