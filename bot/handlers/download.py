@@ -18,7 +18,7 @@ from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.services.instagram_downloader import InstagramDownloader
 from bot.services.rapidapi_youtube import RapidAPIYouTubeDownloader
-from bot.services.youtube_proxy_downloader import YouTubeProxyDownloader
+from bot.services.youtube_multi_cookie_downloader import YouTubeMultiCookieDownloader
 from bot.utils.url_cache import url_cache
 from bot.utils.audio_cache import audio_cache
 from bot.utils.search_cache import search_cache
@@ -219,11 +219,11 @@ async def handle_text(message: Message, state: FSMContext):
                     if not result:
                         result = await yt_downloader.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
-                    # Fallback to yt-dlp
+                    # Fallback to multi-cookie yt-dlp
                     if not result:
-                        logger.warning("RapidAPI failed, trying yt-dlp fallback...")
-                        yt_proxy = YouTubeProxyDownloader()
-                        result = await yt_proxy.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+                        logger.warning("RapidAPI failed, trying multi-cookie yt-dlp...")
+                        yt_multi = YouTubeMultiCookieDownloader()
+                        result = await yt_multi.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
                     if not result:
                         raise Exception("YouTube yuklab bo'lmadi")
@@ -358,15 +358,14 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
             yt_downloader = RapidAPIYouTubeDownloader()
             result = await yt_downloader.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
-            # Fallback to yt-dlp if RapidAPI fails
+            # Fallback to multi-cookie yt-dlp if RapidAPI fails
             if not result:
-                logger.warning("RapidAPI failed, trying yt-dlp fallback...")
-                from bot.services.youtube_proxy_downloader import YouTubeProxyDownloader
-                yt_proxy = YouTubeProxyDownloader()
-                result = await yt_proxy.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+                logger.warning("RapidAPI failed, trying multi-cookie yt-dlp...")
+                yt_multi = YouTubeMultiCookieDownloader()
+                result = await yt_multi.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
                 if not result:
-                    raise Exception("YouTube yuklab bo'lmadi (RapidAPI va yt-dlp)")
+                    raise Exception("YouTube yuklab bo'lmadi (RapidAPI va multi-cookie yt-dlp)")
         else:
             # Boshqa linklar uchun oddiy downloader
             downloader = MediaDownloader()
