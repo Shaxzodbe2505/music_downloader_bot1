@@ -28,12 +28,12 @@ class RapidAPIYouTubeDownloader:
 
         self.api_key = api_keys_manager.get_active_key("youtube_music")
 
-        # Fallback to environment variable
+        # Fallback to environment variables (priority order)
         if not self.api_key:
-            self.api_key = os.getenv("RAPIDAPI_KEY", "")
+            self.api_key = os.getenv("RAPIDAPI_YOUTUBE_KEY") or os.getenv("RAPIDAPI_KEY", "")
 
         if not self.api_key:
-            logger.warning("⚠️ RAPIDAPI_KEY not found - YouTube downloads will fail")
+            logger.warning("⚠️ RAPIDAPI_YOUTUBE_KEY not found - YouTube downloads will fail")
         else:
             logger.info("✅ RapidAPI YouTube downloader initialized")
 

@@ -1,0 +1,25 @@
+{
+  "youtube_music": {
+    "keys": [],
+    "active_index": 0
+  },
+  "social_media": {
+    "keys": [
+      {
+        "key": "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",
+        "name": "Test key",
+        "added_date": "2026-01-09T17:03:39.261481",
+        "usage_count": 9,
+        "status": "active"
+      },
+      {
+        "key": "c88c838045msh004a9cd9dd86f3bp17778ejsnb4a8f34020e1",
+        "name": "farq yo",
+        "added_date": "2026-01-09T17:15:23.374441",
+        "usage_count": 0,
+        "status": "active"
+      }
+    ],
+    "active_index": 0
+  }
+}
