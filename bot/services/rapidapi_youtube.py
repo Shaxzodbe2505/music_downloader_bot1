@@ -23,8 +23,14 @@ class RapidAPIYouTubeDownloader:
     """
 
     def __init__(self):
-        # Get RapidAPI key from environment
-        self.api_key = os.getenv("RAPIDAPI_KEY", "")
+        # Get RapidAPI key from manager or environment
+        from bot.utils.api_keys_manager import api_keys_manager
+
+        self.api_key = api_keys_manager.get_active_key("youtube_music")
+
+        # Fallback to environment variable
+        if not self.api_key:
+            self.api_key = os.getenv("RAPIDAPI_KEY", "")
 
         if not self.api_key:
             logger.warning("⚠️ RAPIDAPI_KEY not found - YouTube downloads will fail")

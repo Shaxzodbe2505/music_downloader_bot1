@@ -10,6 +10,7 @@ from aiogram.fsm.state import State, StatesGroup
 from bot.config.settings import settings
 from bot.services.movie_storage import movie_storage
 from bot.utils.channel_manager import channel_manager
+from bot.utils.api_keys_manager import api_keys_manager
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -34,6 +35,13 @@ class DeleteMovieStates(StatesGroup):
 class AddChannelStates(StatesGroup):
     """States for adding channel."""
     waiting_for_channel_link = State()
+
+
+class AddAPIKeyStates(StatesGroup):
+    """States for adding API key."""
+    waiting_for_service = State()
+    waiting_for_key = State()
+    waiting_for_name = State()
 
 
 # Admin password
@@ -117,6 +125,12 @@ async def show_admin_panel(message: Message):
 /channels - Kanallar ro'yxati
 /togglechannel - Kanalni yoqish/o'chirish
 /delchannel - Kanalni butunlay o'chirish
+
+**API Keys boshqaruvi:**
+/addapikey - RapidAPI key qo'shish
+/apikeys - API keylar ro'yxati
+/delapikey - API keyni o'chirish
+/switchapi - Faol API keyni o'zgartirish
 
 **Ma'lumot:**
 /movies - Barcha kinolar ro'yxati
@@ -685,3 +699,344 @@ async def callback_delete_channel_cancel(callback: CallbackQuery):
     """Cancel channel deletion."""
     await callback.message.edit_text("❌ Bekor qilindi.")
     await callback.answer()
+
+
+# ==================== API KEYS MANAGEMENT ====================
+
+@router.message(Command("addapikey"))
+async def command_add_api_key(message: Message, state: FSMContext):
+    """Start adding API key process."""
+    if not is_admin(message.from_user.id):
+        await message.answer("❌ Sizda admin huquqi yo'q.")
+        return
+
+    if not is_authenticated(message.from_user.id):
+        await message.answer("❌ Avval admin panelga kiring: /admin")
+        return
+
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🎵 YouTube Music (Musiqa yuklab berish)", callback_data="addkey:youtube_music")
+    builder.button(text="📱 Social Media (Instagram/YouTube video)", callback_data="addkey:social_media")
+    builder.adjust(1)
+
+    await message.answer(
+        "🔑 **RapidAPI Key qo'shish**\n\n"
+        "Qaysi servis uchun key qo'shmoqchisiz?",
+        reply_markup=builder.as_markup()
+    )
+
+
+@router.callback_query(F.data.startswith("addkey:"))
+async def callback_select_service(callback: CallbackQuery, state: FSMContext):
+    """Select service for API key."""
+    service = callback.data.split(":")[1]
+
+    await state.update_data(service=service)
+
+    service_name = "YouTube Music (🎵 Musiqa)" if service == "youtube_music" else "Social Media (📱 Video/Rasm)"
+
+    await callback.message.edit_text(
+        f"🔑 **{service_name} uchun API key**\n\n"
+        f"RapidAPI keyingizni yuboring:\n\n"
+        f"_Bekor qilish: /cancel_"
+    )
+
+    await state.set_state(AddAPIKeyStates.waiting_for_key)
+    await callback.answer()
+
+
+@router.message(AddAPIKeyStates.waiting_for_key, F.text)
+async def process_api_key(message: Message, state: FSMContext):
+    """Process API key input."""
+    api_key = message.text.strip()
+
+    # Delete key message for security
+    try:
+        await message.delete()
+    except:
+        pass
+
+    # Basic validation
+    if len(api_key) < 20:
+        await message.answer(
+            "❌ Key juda qisqa!\n\n"
+            "RapidAPI key odatda 50+ belgidan iborat.\n\n"
+            "Qayta urinish: /addapikey"
+        )
+        await state.clear()
+        return
+
+    await state.update_data(api_key=api_key)
+
+    await message.answer(
+        "✅ Key qabul qilindi!\n\n"
+        "Endi key uchun nom yozing (ixtiyoriy):\n\n"
+        "Misol: `Birinchi key`, `Dekabr 2025`, `Test key`\n\n"
+        "Yoki `/skip` bosing:"
+    )
+
+    await state.set_state(AddAPIKeyStates.waiting_for_name)
+
+
+@router.message(AddAPIKeyStates.waiting_for_name, F.text)
+async def process_api_key_name(message: Message, state: FSMContext):
+    """Process API key name."""
+    name = message.text.strip()
+
+    if name == "/skip":
+        name = ""
+
+    data = await state.get_data()
+    service = data.get("service")
+    api_key = data.get("api_key")
+
+    # Add to manager
+    success = api_keys_manager.add_key(service, api_key, name)
+
+    if success:
+        service_name = "YouTube Music" if service == "youtube_music" else "Social Media"
+        key_display = api_key[:10] + "..." + api_key[-10:]
+
+        await message.answer(
+            f"✅ **API Key qo'shildi!**\n\n"
+            f"📦 Servis: {service_name}\n"
+            f"🔑 Key: `{key_display}`\n"
+            f"📝 Nom: {name or 'Nom berilmagan'}\n\n"
+            f"Ko'rish: /apikeys"
+        )
+    else:
+        await message.answer(
+            "❌ Bu key allaqachon mavjud yoki xatolik yuz berdi!\n\n"
+            "Qayta urinish: /addapikey"
+        )
+
+    await state.clear()
+
+
+@router.message(Command("apikeys"))
+async def command_list_api_keys(message: Message):
+    """List all API keys."""
+    if not is_admin(message.from_user.id):
+        await message.answer("❌ Sizda admin huquqi yo'q.")
+        return
+
+    if not is_authenticated(message.from_user.id):
+        await message.answer("❌ Avval admin panelga kiring: /admin")
+        return
+
+    yt_keys = api_keys_manager.get_all_keys("youtube_music")
+    sm_keys = api_keys_manager.get_all_keys("social_media")
+
+    if not yt_keys and not sm_keys:
+        await message.answer(
+            "📭 API keylar yo'q.\n\n"
+            "Key qo'shish: /addapikey"
+        )
+        return
+
+    lines = ["🔑 **RapidAPI Keylar**\n"]
+
+    if yt_keys:
+        lines.append("**🎵 YouTube Music:**")
+        for i, key_info in enumerate(yt_keys):
+            status = "✅ Faol" if key_info["status"] == "active" else "❌ O'chiq"
+            key_short = key_info["key"][:10] + "..." + key_info["key"][-10:]
+            name = key_info.get("name", f"Key {i+1}")
+            usage = key_info.get("usage_count", 0)
+
+            lines.append(
+                f"\n{i+1}. {name}\n"
+                f"   {status} | 📊 {usage} marta ishlatilgan\n"
+                f"   `{key_short}`"
+            )
+
+    if sm_keys:
+        lines.append("\n\n**📱 Social Media:**")
+        for i, key_info in enumerate(sm_keys):
+            status = "✅ Faol" if key_info["status"] == "active" else "❌ O'chiq"
+            key_short = key_info["key"][:10] + "..." + key_info["key"][-10:]
+            name = key_info.get("name", f"Key {i+1}")
+            usage = key_info.get("usage_count", 0)
+
+            lines.append(
+                f"\n{i+1}. {name}\n"
+                f"   {status} | 📊 {usage} marta ishlatilgan\n"
+                f"   `{key_short}`"
+            )
+
+    lines.append(
+        "\n\n**Boshqaruv:**\n"
+        "/switchapi - Faol keyni o'zgartirish\n"
+        "/delapikey - Keyni o'chirish"
+    )
+
+    await message.answer("\n".join(lines))
+
+
+@router.message(Command("switchapi"))
+async def command_switch_api_key(message: Message):
+    """Switch active API key."""
+    if not is_admin(message.from_user.id):
+        await message.answer("❌ Sizda admin huquqi yo'q.")
+        return
+
+    if not is_authenticated(message.from_user.id):
+        await message.answer("❌ Avval admin panelga kiring: /admin")
+        return
+
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🎵 YouTube Music", callback_data="switchapi:youtube_music")
+    builder.button(text="📱 Social Media", callback_data="switchapi:social_media")
+    builder.adjust(1)
+
+    await message.answer(
+        "🔄 **Faol API keyni o'zgartirish**\n\n"
+        "Qaysi servis uchun?",
+        reply_markup=builder.as_markup()
+    )
+
+
+@router.callback_query(F.data.startswith("switchapi:"))
+async def callback_switch_service(callback: CallbackQuery):
+    """Show keys for switching."""
+    service = callback.data.split(":")[1]
+    keys = api_keys_manager.get_all_keys(service)
+
+    if not keys:
+        await callback.answer("❌ Bu servis uchun keylar yo'q!", show_alert=True)
+        return
+
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    builder = InlineKeyboardBuilder()
+
+    for i, key_info in enumerate(keys):
+        if key_info["status"] == "active":
+            name = key_info.get("name", f"Key {i+1}")
+            builder.button(
+                text=f"✅ {name}",
+                callback_data=f"setkey:{service}:{i}"
+            )
+
+    builder.adjust(1)
+
+    service_name = "YouTube Music" if service == "youtube_music" else "Social Media"
+
+    await callback.message.edit_text(
+        f"🔄 **{service_name} uchun faol key:**\n\n"
+        f"Kerakli keyni tanlang:",
+        reply_markup=builder.as_markup()
+    )
+
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("setkey:"))
+async def callback_set_active_key(callback: CallbackQuery):
+    """Set active key."""
+    _, service, index = callback.data.split(":")
+    index = int(index)
+
+    success = api_keys_manager.set_active_key(service, index)
+
+    if success:
+        keys = api_keys_manager.get_all_keys(service)
+        key_info = keys[index]
+        name = key_info.get("name", f"Key {index+1}")
+
+        await callback.answer(f"✅ Faol key: {name}", show_alert=True)
+
+        await callback.message.edit_text(
+            f"✅ **Faol key o'zgartirildi!**\n\n"
+            f"📦 Servis: {service}\n"
+            f"📝 Faol key: {name}"
+        )
+    else:
+        await callback.answer("❌ Xatolik!", show_alert=True)
+
+
+@router.message(Command("delapikey"))
+async def command_delete_api_key(message: Message):
+    """Delete API key."""
+    if not is_admin(message.from_user.id):
+        await message.answer("❌ Sizda admin huquqi yo'q.")
+        return
+
+    if not is_authenticated(message.from_user.id):
+        await message.answer("❌ Avval admin panelga kiring: /admin")
+        return
+
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🎵 YouTube Music", callback_data="delkey:youtube_music")
+    builder.button(text="📱 Social Media", callback_data="delkey:social_media")
+    builder.adjust(1)
+
+    await message.answer(
+        "🗑 **API keyni o'chirish**\n\n"
+        "Qaysi servis uchun?",
+        reply_markup=builder.as_markup()
+    )
+
+
+@router.callback_query(F.data.startswith("delkey:"))
+async def callback_delete_service(callback: CallbackQuery):
+    """Show keys for deletion."""
+    service = callback.data.split(":")[1]
+    keys = api_keys_manager.get_all_keys(service)
+
+    if not keys:
+        await callback.answer("❌ Bu servis uchun keylar yo'q!", show_alert=True)
+        return
+
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    builder = InlineKeyboardBuilder()
+
+    for i, key_info in enumerate(keys):
+        name = key_info.get("name", f"Key {i+1}")
+        builder.button(
+            text=f"🗑 {name}",
+            callback_data=f"delkey_confirm:{service}:{i}"
+        )
+
+    builder.adjust(1)
+
+    service_name = "YouTube Music" if service == "youtube_music" else "Social Media"
+
+    await callback.message.edit_text(
+        f"🗑 **{service_name} key o'chirish:**\n\n"
+        f"⚠️ Diqqat! Bu key butunlay o'chiriladi!\n\n"
+        f"O'chirmoqchi bo'lgan keyni tanlang:",
+        reply_markup=builder.as_markup()
+    )
+
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("delkey_confirm:"))
+async def callback_delete_key_confirm(callback: CallbackQuery):
+    """Confirm and delete key."""
+    _, _, service, index = callback.data.split(":")
+    index = int(index)
+
+    keys = api_keys_manager.get_all_keys(service)
+    key_info = keys[index]
+    name = key_info.get("name", f"Key {index+1}")
+
+    success = api_keys_manager.remove_key(service, index)
+
+    if success:
+        await callback.message.edit_text(
+            f"✅ **API Key o'chirildi!**\n\n"
+            f"📦 Servis: {service}\n"
+            f"📝 Nom: {name}"
+        )
+        await callback.answer("✅ O'chirildi!")
+    else:
+        await callback.answer("❌ Xatolik!", show_alert=True)

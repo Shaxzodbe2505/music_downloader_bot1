@@ -19,6 +19,7 @@ from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.services.instagram_downloader import InstagramDownloader
 from bot.services.rapidapi_youtube import RapidAPIYouTubeDownloader
+from bot.services.rapidapi_social_downloader import RapidAPISocialDownloader
 from bot.services.youtube_multi_cookie_downloader import YouTubeMultiCookieDownloader
 from bot.utils.url_cache import url_cache
 from bot.utils.audio_cache import audio_cache
@@ -119,47 +120,69 @@ async def handle_text(message: Message, state: FSMContext):
 
     # Check if it's a URL
     if text.startswith(("http://", "https://", "www.")):
-        # Instagram linklar uchun instaloader orqali yuklab berish (NO COOKIES!)
-        if is_instagram_url(text):
+        # ✅ Instagram va YouTube video/rasm yuklab berish - RapidAPI orqali!
+        if is_instagram_url(text) or (is_youtube_url(text) and "/watch" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
-            file_path = None
 
             try:
-                from bot.config.settings import settings
-                ig_downloader = InstagramDownloader()
-                result = await ig_downloader.download(text, settings.DOWNLOADS_PATH)
+                # ✅ RapidAPI Social Media Downloader
+                social_downloader = RapidAPISocialDownloader()
+                media_info = await social_downloader.download_info(text)
 
-                if not result:
-                    raise Exception("Instagram yuklab bo'lmadi")
+                if not media_info:
+                    raise Exception("Media yuklab bo'lmadi")
 
-                file_path = result["file_path"]
-                title = result["title"]
+                download_url = media_info["url"]
+                title = media_info.get("title", "Media")
+                media_type = media_info.get("type", "video")
 
-                # Send video to user using FSInputFile
-                video_file = FSInputFile(file_path)
-                await message.answer_video(
-                    video_file,
-                    caption=f"✅ {title}"
-                )
+                # ✅ Send directly via URL (Telegram downloads it)
+                if media_type == "image":
+                    await message.answer_photo(
+                        download_url,
+                        caption=f"✅ {title}"
+                    )
+                else:
+                    # Retry mechanism for flood control
+                    max_retries = 3
+                    retry_delay = 2
+
+                    for attempt in range(max_retries):
+                        try:
+                            await message.answer_video(
+                                download_url,
+                                caption=f"✅ {title}",
+                                supports_streaming=True,
+                                read_timeout=90,
+                                write_timeout=90,
+                                connect_timeout=30
+                            )
+                            break  # Success!
+                        except Exception as send_error:
+                            if "flood control" in str(send_error).lower() or "retry after" in str(send_error).lower():
+                                if attempt < max_retries - 1:
+                                    import re
+                                    match = re.search(r'retry after (\d+)', str(send_error), re.IGNORECASE)
+                                    wait_time = int(match.group(1)) if match else retry_delay
+                                    logger.info(f"⏳ Flood control: waiting {wait_time}s")
+                                    await asyncio.sleep(wait_time)
+                                else:
+                                    raise
+                            else:
+                                raise
 
                 await status_msg.delete()
 
             except Exception as e:
-                logger.error(f"Instagram download error: {e}")
-                # Escape special characters for Markdown
-                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`',
-                                                                                                              '\\`')
+                logger.error(f"Social media download error: {e}")
+                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`', '\\`')
                 try:
                     await status_msg.edit_text(
                         f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
-                        parse_mode=None  # Disable Markdown for error messages
+                        parse_mode=None
                     )
                 except:
-                    # If edit fails, send new message
                     await message.answer(MESSAGES['error_generic'])
-            finally:
-                # Faylni darhol o'chirish
-                cleanup_file(file_path)
         elif is_facebook_or_pinterest_url(text):
             # Facebook/Pinterest linklar uchun to'g'ridan-to'g'ri media yuborish
             status_msg = await message.answer(MESSAGES["downloading"])

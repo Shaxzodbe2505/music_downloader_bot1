@@ -1,115 +1,90 @@
-# 🚀 RapidAPI Setup - YouTube 100% Ishlaydi
+# RapidAPI Sozlash Bo'yicha To'liq Yo'riqnoma
 
-## Nega RapidAPI?
-- ✅ YouTube blocks yo'q
-- ✅ Cookies kerak emas
-- ✅ Proxy kerak emas
-- ✅ 100% barqaror
-- ✅ Arzon ($5-10/oy)
+## 📋 Kerakli API'lar
 
-## 1️⃣ RapidAPI akkaunt ochish
+Botingiz 2 xil RapidAPI servisidan foydalanadi:
 
-1. **Ro'yxatdan o'ting:**
-   https://rapidapi.com/auth/sign-up
+### 1. 🎵 YouTube Music API (Musiqa yuklab berish uchun)
+- **Nomi**: YouTube MP3 Downloader
+- **API Host**: youtube-mp36.p.rapidapi.com
+- **Link**: https://rapidapi.com/ytjar/api/youtube-mp36
 
-2. **Tasdiqlang:** Email'ingizni tekshiring
-
-## 2️⃣ YouTube API'ga obuna bo'ling
-
-### Variant A: YouTube to MP3 (Audio uchun)
-1. https://rapidapi.com/ytjar/api/youtube-mp36
-2. **"Subscribe to Test"** tugmasini bosing
-3. **Basic plan** tanlang (500 requests/oy - **FREE!**)
-4. Yoki **Pro plan** ($5/oy - 3000 requests)
-
-### Variant B: YouTube Video Download (Video + Audio)
-1. https://rapidapi.com/ytjar/api/youtube-video-download-info
-2. **"Subscribe to Test"** tugmasini bosing
-3. **Basic plan** tanlang (100 requests/oy - **FREE!**)
-4. Yoki **Pro plan** ($10/oy - 1000 requests)
-
-## 3️⃣ API Key olish
-
-1. API sahifasida **"Endpoints"** bo'limiga o'ting
-2. O'ng tarafda **"X-RapidAPI-Key"** ko'rinadi
-3. Key'ni nusxalang (masalan: `abc123def456...`)
-
-## 4️⃣ .env fayliga qo'shish
-
-**Lokalda** (kompyuterda):
-```bash
-# .env fayliga qo'shing:
-RAPIDAPI_KEY=YOUR_KEY_HERE
-```
-
-**Serverda:**
-```bash
-ssh root@YOUR-SERVER-IP
-cd /root/music_downloader_bot1
-nano .env
-
-# Qo'shing:
-RAPIDAPI_KEY=YOUR_KEY_HERE
-
-# Saqlang: Ctrl+O, Enter, Ctrl+X
-```
-
-## 5️⃣ Botni restart qiling
-
-```bash
-pm2 restart my_bot
-pm2 logs my_bot
-```
-
-## 6️⃣ Test qiling
-
-Telegram botda:
-1. Qidiruv: `imagine dragons believer`
-2. Natijani tanlang
-3. ✅ Yuklab olishi kerak!
+### 2. 📱 Social Media API (Instagram/YouTube video yuklab berish uchun)
+- **Nomi**: Social Media Video Downloader
+- **API Host**: social-media-video-downloader.p.rapidapi.com
+- **Link**: https://rapidapi.com/omarmhaimdat/api/social-media-video-downloader
 
 ---
 
-## 💰 Narxlar
+## 🔑 RapidAPI Key Olish (Bosqichma-bosqich)
 
-### FREE plan:
-- YouTube MP3: 500 requests/oy - **$0**
-- YouTube Video: 100 requests/oy - **$0**
+### Qadam 1: RapidAPI'ga Ro'yxatdan O'tish
 
-### PRO plan:
-- YouTube MP3: 3000 requests/oy - **$5/oy**
-- YouTube Video: 1000 requests/oy - **$10/oy**
+1. RapidAPI saytiga kiring: https://rapidapi.com/
+2. Sign Up tugmasini bosing
+3. Google, GitHub yoki Email orqali ro'yxatdan o'ting
 
----
+### Qadam 2: YouTube Music API'ga Obuna Bo'lish
 
-## ⚡ Afzalliklari
+1. API'ni toping: https://rapidapi.com/ytjar/api/youtube-mp36
+2. Subscribe to Test tugmasini bosing
+3. Free Plan (0 dollar/oy, 1000 requests) ni tanlang
+4. Subscribe tugmasini bosing
 
-1. **Tezlik** - RapidAPI serverlari juda tez
-2. **Barqarorlik** - 99.9% uptime
-3. **Qo'llab-quvvatlash** - 24/7 support
-4. **Monitoring** - Har bir request'ni ko'ra olasiz
+### Qadam 3: Social Media API'ga Obuna Bo'lish
 
----
+1. API'ni toping: https://rapidapi.com/omarmhaimdat/api/social-media-video-downloader
+2. Subscribe to Test tugmasini bosing
+3. Basic Plan (Free tier) ni tanlang
+4. Subscribe tugmasini bosing
 
-## 🔧 Muammolar
+### Qadam 4: API Key Nusxalash
 
-### "Rate limit exceeded"
-- FREE plan limitiga yetgansiz
-- **Yechim:** Pro plan sotib oling yoki keyingi oy kuting
-
-### "Invalid API key"
-- Key noto'g'ri yoki eskirgan
-- **Yechim:** RapidAPI'da yangi key oling
-
-### "API not subscribed"
-- API'ga obuna bo'lmagan
-- **Yechim:** RapidAPI'da "Subscribe" tugmasini bosing
+1. API sahifasida X-RapidAPI-Key ni toping
+2. Keyni nusxalang (Copy button)
+3. Har ikkala API uchun key bir xil!
 
 ---
 
-## 📊 Qancha request kerak?
+## 🤖 Bot'ga API Key Qo'shish
 
-- 100 foydalanuvchi/kun × 5 qo'shiq = **500 requests/kun**
-- **15,000 requests/oy** kerak bo'ladi
+### Admin Panel Orqali:
 
-**Tavsiya:** Pro plan ($5-10/oy) yoki ikki akkaunt oching (FREE+FREE)
+1. Bot'da admin panelga kiring: /admin
+2. Parolni kiriting
+3. API Key qo'shish: /addapikey
+4. Servisni tanlang (YouTube Music yoki Social Media)
+5. API keyni yuboring
+6. Nom bering (ixtiyoriy) yoki /skip
+
+### Keylarni Ko'rish:
+/apikeys
+
+### Faol Keyni O'zgartirish:
+/switchapi
+
+### Keyni O'chirish:
+/delapikey
+
+---
+
+## 💡 Maslahatlar
+
+1. Ko'p key qo'shing - bir nechta free akkaunt oching
+2. Limitlarni kuzating - RapidAPI dashboard'da
+3. Email bildirishnomalarni tekshiring
+4. Test qiling - yangi key qo'shganingizdan keyin
+
+---
+
+## ✅ Tekshirish
+
+- [ ] RapidAPI'ga ro'yxatdan o'tdim
+- [ ] YouTube Music API'ga obuna bo'ldim
+- [ ] Social Media API'ga obuna bo'ldim
+- [ ] YouTube Music key qo'shdim
+- [ ] Social Media key qo'shdim
+- [ ] Test qildim - musiqa qidirish ishlayapti
+- [ ] Test qildim - Instagram link ishlayapti
+
+Tayyor! 🚀
