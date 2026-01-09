@@ -2,6 +2,7 @@
 import logging
 import os
 import io
+import asyncio
 import requests
 from pathlib import Path
 from aiogram import Router, F
@@ -377,11 +378,36 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         # ✅ Check if it's a direct URL (RapidAPI) or local file
         if result.get("direct_url"):
             # RapidAPI - send URL directly (Telegram downloads it)
-            sent_message = await callback.message.answer_audio(
-                result["direct_url"],
-                title=title,
-                caption=f"✅ {title}"
-            )
+            # ✅ Retry mechanism for flood control
+            max_retries = 3
+            retry_delay = 2
+            sent_message = None
+
+            for attempt in range(max_retries):
+                try:
+                    sent_message = await callback.message.answer_audio(
+                        result["direct_url"],
+                        title=title,
+                        caption=f"✅ {title}",
+                        read_timeout=90,  # ✅ 90 soniya timeout
+                        write_timeout=90,
+                        connect_timeout=30
+                    )
+                    break  # Success!
+                except Exception as send_error:
+                    if "flood control" in str(send_error).lower() or "retry after" in str(send_error).lower():
+                        if attempt < max_retries - 1:
+                            # Extract wait time from error if possible
+                            import re
+                            match = re.search(r'retry after (\d+)', str(send_error), re.IGNORECASE)
+                            wait_time = int(match.group(1)) if match else retry_delay
+                            logger.info(f"⏳ Flood control: waiting {wait_time}s before retry {attempt+1}/{max_retries}")
+                            await asyncio.sleep(wait_time)
+                        else:
+                            raise  # Last attempt failed
+                    else:
+                        raise  # Not a flood control error
+
             file_path = None  # No local file to cleanup
         else:
             # Local file - send from disk
