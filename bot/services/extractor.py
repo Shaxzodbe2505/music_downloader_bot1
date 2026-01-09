@@ -1,12 +1,10 @@
 # bot/services/extractor.py
-"""Media extraction service - Telegram channels + YouTube Music fallback."""
+"""Media extraction service - YouTube Music only."""
 import asyncio
 import logging
 from typing import Dict, Optional, List
 import yt_dlp
 from ytmusicapi import YTMusic
-from bot.services.scrapingbee_search import ScrapingBeeSearch
-from bot.services.telethon_music_search import TelethonMusicSearch
 
 logger = logging.getLogger(__name__)
 
@@ -62,18 +60,10 @@ class MediaExtractor:
         else:
             logger.info("ℹ️ Extractor: No cookies.txt - Instagram will work, YouTube may have issues")
 
-        # Initialize Telethon search (primary - Telegram channels, no blocks!)
-        try:
-            self.telethon = TelethonMusicSearch()
-            logger.info("✅ Telethon music search initialized (primary)")
-        except Exception as e:
-            logger.error(f"❌ Failed to initialize Telethon: {e}")
-            self.telethon = None
-
-        # Initialize YouTube Music API (fallback)
+        # ✅ FAQAT YouTube Music API - Telegram qidiruv o'chirildi
         try:
             self.ytmusic = YTMusic()
-            logger.info("✅ YouTube Music API initialized (fallback)")
+            logger.info("✅ YouTube Music API initialized")
         except Exception as e:
             logger.error(f"❌ Failed to initialize YouTube Music API: {e}")
             self.ytmusic = None
@@ -116,7 +106,7 @@ class MediaExtractor:
 
     async def search(self, query: str, max_results: int = 5) -> List[Dict]:
         """
-        Search for music - Telegram channels first, then YouTube Music.
+        Search for music - YouTube Music only.
 
         Args:
             query: Search query string
@@ -125,23 +115,7 @@ class MediaExtractor:
         Returns:
             List of dictionaries with search results
         """
-        # ✅ Priority 1: Telethon Telegram channels (no blocks, instant!)
-        if self.telethon and self.telethon.client:
-            try:
-                # Start Telethon if not started
-                if not self.telethon.client.is_connected():
-                    await self.telethon.start()
-
-                results = await self.telethon.search(query, max_results)
-                if results:
-                    logger.info(f"📱 Telegram channels: '{query}' - {len(results)} results")
-                    return results
-                else:
-                    logger.warning(f"Telegram returned 0 results for '{query}', trying fallback")
-            except Exception as e:
-                logger.warning(f"Telethon error: {e}, trying fallback")
-
-        # Priority 2: YouTube Music API (works well for music)
+        # ✅ FAQAT YouTube Music API
         if self.ytmusic:
             try:
                 results = await self._ytmusic_search(query, max_results)
@@ -149,11 +123,11 @@ class MediaExtractor:
                     logger.info(f"🎵 YouTube Music: '{query}' - {len(results)} songs")
                     return results
                 else:
-                    logger.warning(f"YouTube Music returned 0 results for '{query}', using last fallback")
+                    logger.warning(f"YouTube Music returned 0 results for '{query}', using fallback")
             except Exception as e:
-                logger.warning(f"YouTube Music error: {e}, using last fallback")
+                logger.warning(f"YouTube Music error: {e}, using fallback")
 
-        # Priority 3: yt-dlp search (last resort)
+        # Fallback: yt-dlp search
         return await self._fallback_search(query, max_results)
 
     async def _ytmusic_search(self, query: str, max_results: int) -> List[Dict]:
