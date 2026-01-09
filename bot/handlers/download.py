@@ -96,6 +96,9 @@ async def _send_local_file(message: Message, file_path: str, title: str):
         )
 
 
+# bot/handlers/download.py
+# ... barcha import va funksiyalar bir xil ...
+
 @router.message(F.text)
 async def handle_text(message: Message, state: FSMContext):
     """Handle text messages (URLs or search queries)."""
@@ -120,12 +123,13 @@ async def handle_text(message: Message, state: FSMContext):
 
     # Check if it's a URL
     if text.startswith(("http://", "https://", "www.")):
-        # ✅ Instagram va YouTube video/rasm yuklab berish - RapidAPI orqali!
-        if is_instagram_url(text) or (is_youtube_url(text) and "/watch" in text):
+        # ✅ Instagram va YouTube video/shorts/rasm - RapidAPI Social orqali!
+        # ❗ O'ZGARISH: /watch dan tashqari, /shorts va boshqa YouTube URL'lar ham qo'shildi
+        if is_instagram_url(text) or is_youtube_url(text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
             try:
-                # ✅ RapidAPI Social Media Downloader
+                # ✅ RapidAPI Social Media Downloader - Instagram, YouTube (Shorts ham), TikTok uchun
                 social_downloader = RapidAPISocialDownloader()
                 media_info = await social_downloader.download_info(text)
 
@@ -175,7 +179,8 @@ async def handle_text(message: Message, state: FSMContext):
 
             except Exception as e:
                 logger.error(f"Social media download error: {e}")
-                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`', '\\`')
+                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`',
+                                                                                                              '\\`')
                 try:
                     await status_msg.edit_text(
                         f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
@@ -183,6 +188,8 @@ async def handle_text(message: Message, state: FSMContext):
                     )
                 except:
                     await message.answer(MESSAGES['error_generic'])
+
+        # ... qolgan kodlar bir xil (Facebook, Pinterest, va boshqa linklar) ...
         elif is_facebook_or_pinterest_url(text):
             # Facebook/Pinterest linklar uchun to'g'ridan-to'g'ri media yuborish
             status_msg = await message.answer(MESSAGES["downloading"])

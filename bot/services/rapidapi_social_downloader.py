@@ -11,26 +11,31 @@ logger = logging.getLogger(__name__)
 class RapidAPISocialDownloader:
     """
     Download media from Instagram, YouTube, TikTok, Facebook using RapidAPI.
-
-    Tries multiple APIs for reliability:
-    1. Instagram Downloader35 (Primary)
-    2. Instagram Video Downloader (Backup)
+    Uses: Social Download All in One API
     """
 
     def __init__(self):
-        # Get RapidAPI key from manager or environment
-        from bot.utils.api_keys_manager import api_keys_manager
+        # PRIORITY 1: .env dan to'g'ridan-to'g'ri o'qish
+        self.api_key = os.getenv("RAPIDAPI_SOCIAL_KEY")
 
-        self.api_key = api_keys_manager.get_active_key("social_media")
-
-        # Fallback to environment variables (priority order)
+        # PRIORITY 2: api_keys_manager dan
         if not self.api_key:
-            self.api_key = os.getenv("RAPIDAPI_SOCIAL_KEY") or os.getenv("RAPIDAPI_KEY", "")
+            try:
+                from bot.utils.api_keys_manager import api_keys_manager
+                self.api_key = api_keys_manager.get_active_key("social_media")
+            except Exception as e:
+                logger.warning(f"⚠️ api_keys_manager error: {e}")
+
+        # PRIORITY 3: Fallback to RAPIDAPI_KEY
+        if not self.api_key:
+            self.api_key = os.getenv("RAPIDAPI_KEY", "")
 
         if not self.api_key:
             logger.warning("⚠️ RAPIDAPI_SOCIAL_KEY not found - Social media downloads will fail")
         else:
-            logger.info("✅ RapidAPI Social Media downloader initialized")
+            # DEBUG: API key'ni tekshirish
+            logger.info(f"✅ RapidAPI initialized with key: {self.api_key[:10]}...{self.api_key[-4:]}")
+            logger.info(f"🔑 Key length: {len(self.api_key)}")
 
     async def download_info(self, url: str) -> Optional[Dict]:
         """
@@ -48,108 +53,40 @@ class RapidAPISocialDownloader:
 
         logger.info(f"🔍 Fetching download info for: {url}")
 
-        # Try multiple APIs
-        apis = [
-            self._try_instagram_downloader35,
-            self._try_instagram_video_downloader,
-            self._try_instagram_media_downloader,
-        ]
-
-        for api_method in apis:
-            try:
-                result = await api_method(url)
-                if result:
-                    logger.info(f"✅ Success with {api_method.__name__}")
-                    return result
-            except Exception as e:
-                logger.warning(f"{api_method.__name__} failed: {e}")
-                continue
-
-        logger.error("❌ All APIs failed")
-        return None
-
-    async def _try_instagram_downloader35(self, url: str) -> Optional[Dict]:
-        """
-        Try Instagram Downloader35 API.
-        API: https://rapidapi.com/olojeugbaha1/api/instagram-downloader35
-        """
-        loop = asyncio.get_event_loop()
-
-        api_url = "https://instagram-downloader35.p.rapidapi.com/get-post-info"
-
-        headers = {
-            "x-rapidapi-key": self.api_key,
-            "x-rapidapi-host": "instagram-downloader35.p.rapidapi.com"
-        }
-
-        params = {"url": url}
-
         try:
-            response = await loop.run_in_executor(
-                None,
-                lambda: requests.get(
-                    api_url,
-                    headers=headers,
-                    params=params,
-                    timeout=30
-                )
-            )
-
-            if response.status_code == 403:
-                logger.warning(f"API subscription required: {response.text[:100]}")
+            result = await self._try_social_download_all_in_one(url)
+            if result:
+                logger.info(f"✅ Successfully downloaded: {result['type']} - {result['title']}")
+                return result
+            else:
+                logger.error("❌ Failed to get media info")
                 return None
-
-            if response.status_code != 200:
-                logger.warning(f"API returned status {response.status_code}")
-                return None
-
-            data = response.json()
-
-            # Parse response
-            if not data or "media" not in data:
-                return None
-
-            media = data.get("media", [])
-            if not media:
-                return None
-
-            # Get first media item
-            first_media = media[0]
-            download_url = first_media.get("url")
-
-            if not download_url:
-                return None
-
-            return {
-                "url": download_url,
-                "title": data.get("caption", "Instagram Media")[:100],
-                "thumbnail": first_media.get("thumbnail"),
-                "quality": "hd",
-                "type": first_media.get("type", "video"),
-            }
-
         except Exception as e:
-            logger.error(f"Instagram Downloader35 error: {e}")
+            logger.error(f"❌ Download error: {e}")
+            import traceback
+            logger.error(f"Traceback: {traceback.format_exc()}")
             return None
 
-    async def _try_instagram_video_downloader(self, url: str) -> Optional[Dict]:
+    async def _try_social_download_all_in_one(self, url: str) -> Optional[Dict]:
         """
-        Try Instagram Video Downloader API.
-        API: https://rapidapi.com/skdeveloper/api/instagram-video-downloader13
+        Social Download All in One API.
+        API: https://rapidapi.com/nguyenmanhict-MuTUtGWD7K/api/social-download-all-in-one
         """
         loop = asyncio.get_event_loop()
 
-        api_url = "https://instagram-video-downloader13.p.rapidapi.com/getvideo"
+        api_url = "https://social-download-all-in-one.p.rapidapi.com/v1/social/autolink"
 
         headers = {
             "x-rapidapi-key": self.api_key,
-            "x-rapidapi-host": "instagram-video-downloader13.p.rapidapi.com",
+            "x-rapidapi-host": "social-download-all-in-one.p.rapidapi.com",
             "Content-Type": "application/json"
         }
 
         payload = {"url": url}
 
         try:
+            logger.info(f"📤 Sending request to API...")
+
             response = await loop.run_in_executor(
                 None,
                 lambda: requests.post(
@@ -160,85 +97,104 @@ class RapidAPISocialDownloader:
                 )
             )
 
+            logger.info(f"📥 Response status: {response.status_code}")
+
+            # Xatolik holatlarini tekshirish
             if response.status_code == 403:
-                logger.warning(f"API subscription required: {response.text[:100]}")
+                logger.error(f"❌ API subscription error: {response.text[:200]}")
+                return None
+
+            if response.status_code == 401:
+                logger.error(f"❌ API key invalid: {response.text[:200]}")
                 return None
 
             if response.status_code != 200:
-                logger.warning(f"API returned status {response.status_code}")
+                logger.warning(f"⚠️ API returned status {response.status_code}: {response.text[:200]}")
                 return None
 
             data = response.json()
 
-            # Parse response
-            download_url = data.get("video_url") or data.get("videoUrl")
+            # Response strukturasini tekshirish
+            if not data:
+                logger.warning("⚠️ Empty response from API")
+                return None
+
+            # API xatolik qaytarganini tekshirish
+            if data.get("error"):
+                logger.error(f"❌ API error: {data.get('error')}")
+                return None
+
+            # Medias array'ni olish
+            medias = data.get("medias", [])
+
+            if not medias or not isinstance(medias, list) or len(medias) == 0:
+                logger.warning(f"⚠️ No medias in response")
+                return None
+
+            # Birinchi media obyektini olish (eng yaxshi sifat)
+            media = medias[0]
+            download_url = media.get("url")
 
             if not download_url:
+                logger.warning(f"⚠️ No download URL in media")
                 return None
 
-            return {
-                "url": download_url,
-                "title": data.get("title", "Instagram Video")[:100],
-                "thumbnail": data.get("thumbnail"),
-                "quality": "hd",
-                "type": "video",
-            }
+            # Media type aniqlash
+            media_type = media.get("type", "video").lower()
+            if media_type not in ["video", "image", "audio"]:
+                # Agar type yo'q bo'lsa, extension'dan aniqlash
+                extension = media.get("extension", "mp4").lower()
+                if extension in ["mp4", "mov", "avi", "webm"]:
+                    media_type = "video"
+                elif extension in ["jpg", "jpeg", "png", "gif", "webp"]:
+                    media_type = "image"
+                elif extension in ["mp3", "m4a", "wav"]:
+                    media_type = "audio"
+                else:
+                    media_type = "video"  # Default
 
-        except Exception as e:
-            logger.error(f"Instagram Video Downloader error: {e}")
-            return None
+            # Title olish
+            title = data.get("title") or media.get("title") or "Social Media"
+            if len(title) > 100:
+                title = title[:100]
 
-    async def _try_instagram_media_downloader(self, url: str) -> Optional[Dict]:
-        """
-        Try Instagram API - Media Downloader.
-        API: https://rapidapi.com/instagramdp-instagramdp-default/api/instagram-api-media-downloader
-        """
-        loop = asyncio.get_event_loop()
-
-        api_url = "https://instagram-api-media-downloader.p.rapidapi.com/api/media"
-
-        headers = {
-            "x-rapidapi-key": self.api_key,
-            "x-rapidapi-host": "instagram-api-media-downloader.p.rapidapi.com"
-        }
-
-        params = {"url": url}
-
-        try:
-            response = await loop.run_in_executor(
-                None,
-                lambda: requests.get(
-                    api_url,
-                    headers=headers,
-                    params=params,
-                    timeout=30
-                )
+            # Thumbnail olish
+            thumbnail = (
+                media.get("thumbnail") or
+                data.get("thumbnail") or
+                None
             )
 
-            if response.status_code == 403:
-                logger.warning(f"API subscription required: {response.text[:100]}")
-                return None
+            # Quality aniqlash
+            quality = media.get("quality", "hd")
+            resolution = media.get("resolution", "")
 
-            if response.status_code != 200:
-                logger.warning(f"API returned status {response.status_code}")
-                return None
-
-            data = response.json()
-
-            # Parse response
-            if not data or "download_url" not in data:
-                return None
-
-            download_url = data.get("download_url")
-
-            return {
+            result = {
                 "url": download_url,
-                "title": data.get("caption", "Instagram Media")[:100],
-                "thumbnail": data.get("thumbnail_url"),
-                "quality": "hd",
-                "type": data.get("type", "video"),
+                "title": title,
+                "thumbnail": thumbnail,
+                "quality": quality,
+                "resolution": resolution,
+                "type": media_type,
+                "duration": data.get("duration") or media.get("duration"),
+                "author": data.get("author", "Unknown"),
+                "source": data.get("source", "social_media")
             }
 
+            logger.info(f"✅ Parsed: {result['type']} | {result['quality']} | {result['title'][:50]}")
+            return result
+
+        except requests.exceptions.Timeout:
+            logger.error("⏰ API request timeout")
+            return None
+        except requests.exceptions.RequestException as e:
+            logger.error(f"🌐 Network error: {e}")
+            return None
+        except ValueError as e:
+            logger.error(f"❌ JSON parse error: {e}")
+            return None
         except Exception as e:
-            logger.error(f"Instagram Media Downloader error: {e}")
+            logger.error(f"❌ Unexpected error: {e}")
+            import traceback
+            logger.error(f"Traceback: {traceback.format_exc()}")
             return None
