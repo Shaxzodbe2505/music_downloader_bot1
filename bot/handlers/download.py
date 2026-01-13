@@ -278,11 +278,16 @@ async def handle_text(message: Message, state: FSMContext):
                 data = response.json()
                 logger.info(f"✅ API response keys: {list(data.keys())}")
 
-                # 5️⃣ Parse response - navigate to contents[0]['videos']
-                if not data.get("status") or data.get("status") != "success":
-                    error_msg = data.get("message", "Unknown error")
+                # Debug: Log full response
+                logger.info(f"📋 Full API response: {data}")
+
+                # 5️⃣ Parse response - check for error first
+                # error: null means no error, only check if error has actual text
+                if data.get("error") is not None and data.get("error"):
+                    error_msg = data.get("error", "Unknown error")
                     raise Exception(f"API error: {error_msg}")
 
+                # Navigate to contents[0]['videos']
                 contents = data.get("contents", [])
                 if not contents or len(contents) == 0:
                     raise Exception("No contents in API response")
@@ -290,10 +295,14 @@ async def handle_text(message: Message, state: FSMContext):
                 first_content = contents[0]
                 title = first_content.get("title", "YouTube Shorts")
 
+                logger.info(f"🎬 Video title: {title}")
+
                 # Get video links
                 videos = first_content.get("videos", [])
                 if not videos:
                     raise Exception("Video links topilmadi")
+
+                logger.info(f"📹 Found {len(videos)} video qualities")
 
                 # Sort by quality (highest first)
                 videos_sorted = sorted(
