@@ -19,6 +19,7 @@ from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.services.instagram_downloader import InstagramDownloader
 from bot.services.rapidapi_youtube import RapidAPIYouTubeDownloader
+from bot.services.rapidapi_youtube_video import RapidAPIYouTubeVideoDownloader
 from bot.services.rapidapi_social_downloader import RapidAPISocialDownloader
 from bot.services.youtube_multi_cookie_downloader import YouTubeMultiCookieDownloader
 from bot.utils.url_cache import url_cache
@@ -227,27 +228,67 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (yt-dlp, chunki Google IP-locked)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (RapidAPI Video)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
-            file_path = None
 
             try:
-                from bot.config.settings import settings
+                # YouTube Shorts uchun RapidAPI Video Downloader
+                logger.info("📹 YouTube Shorts detected - using RapidAPI Video")
+                yt_video_downloader = RapidAPIYouTubeVideoDownloader()
+                video_info = await yt_video_downloader.download_video(text)
 
-                # YouTube Shorts uchun yt-dlp ishlatish (RapidAPI IP-locked muammosi yo'q)
-                logger.info("📹 YouTube Shorts detected - using yt-dlp for video")
-                yt_multi = YouTubeMultiCookieDownloader()
-                result = await yt_multi.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
-
-                if not result:
+                if not video_info:
                     raise Exception("YouTube Shorts yuklab bo'lmadi")
 
-                # Send from disk
-                file_path = result["file_path"]
-                title = result.get("title", "YouTube Shorts")
+                download_url = video_info["url"]
+                title = video_info.get("title", "YouTube Shorts")
 
-                await _send_local_file(message, file_path, title)
+                # Download to memory and send
+                logger.info(f"📥 Downloading shorts to memory: {download_url[:100]}")
+
+                loop = asyncio.get_event_loop()
+
+                # Headers to bypass restrictions
+                download_headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                    'Accept': '*/*',
+                    'Accept-Language': 'en-US,en;q=0.9',
+                    'Referer': 'https://www.youtube.com/',
+                }
+
+                response = await loop.run_in_executor(
+                    None,
+                    lambda: requests.get(
+                        download_url,
+                        headers=download_headers,
+                        timeout=120,
+                        stream=True,
+                        allow_redirects=True
+                    )
+                )
+
+                if response.status_code != 200:
+                    logger.error(f"Download failed: HTTP {response.status_code}")
+                    raise Exception(f"Download failed: HTTP {response.status_code}")
+
+                # Read to memory
+                content = await loop.run_in_executor(None, lambda: response.content)
+                logger.info(f"✅ Downloaded to memory: {len(content)} bytes")
+
+                # Send as video
+                filename = f"{title[:50]}.mp4"
+                buffer = BufferedInputFile(content, filename=filename)
+
+                await message.answer_video(
+                    buffer,
+                    caption=f"✅ {title}",
+                    supports_streaming=True,
+                    read_timeout=120,
+                    write_timeout=120,
+                    connect_timeout=30
+                )
+
                 await status_msg.delete()
 
             except Exception as e:
@@ -263,8 +304,6 @@ async def handle_text(message: Message, state: FSMContext):
                     )
                 except:
                     await message.answer(MESSAGES['error_generic'])
-            finally:
-                cleanup_file(file_path)
 
         # ✅ YOUTUBE /watch?v= - AUDIO yuklash (musiqa uchun)
         elif is_youtube_url(text):
