@@ -19,7 +19,6 @@ from bot.services.downloader import MediaDownloader
 from bot.services.extractor import MediaExtractor
 from bot.services.instagram_downloader import InstagramDownloader
 from bot.services.rapidapi_youtube import RapidAPIYouTubeDownloader
-from bot.services.rapidapi_youtube_video import RapidAPIYouTubeVideoDownloader
 from bot.services.rapidapi_social_downloader import RapidAPISocialDownloader
 from bot.services.youtube_multi_cookie_downloader import YouTubeMultiCookieDownloader
 from bot.utils.url_cache import url_cache
@@ -228,21 +227,22 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (RapidAPI Video)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (RapidAPI Social - Instagram bilan bir xil)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
             try:
-                # YouTube Shorts uchun RapidAPI Video Downloader
-                logger.info("📹 YouTube Shorts detected - using RapidAPI Video")
-                yt_video_downloader = RapidAPIYouTubeVideoDownloader()
-                video_info = await yt_video_downloader.download_video(text)
+                # YouTube Shorts uchun RapidAPI Social (Instagram API bilan bir xil ishlaydi!)
+                logger.info("📹 YouTube Shorts detected - using RapidAPI Social")
+                social_downloader = RapidAPISocialDownloader()
+                media_info = await social_downloader.download_info(text)
 
-                if not video_info:
+                if not media_info:
                     raise Exception("YouTube Shorts yuklab bo'lmadi")
 
-                download_url = video_info["url"]
-                title = video_info.get("title", "YouTube Shorts")
+                download_url = media_info["url"]
+                title = media_info.get("title", "YouTube Shorts")
+                media_type = media_info.get("type", "video")
 
                 # Download to memory and send
                 logger.info(f"📥 Downloading shorts to memory: {download_url[:100]}")
