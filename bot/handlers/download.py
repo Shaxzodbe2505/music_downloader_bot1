@@ -362,48 +362,66 @@ async def handle_text(message: Message, state: FSMContext):
 
                 logger.info(f"✅ Selected quality: {best_video.get('quality')} - {download_url[:100]}")
 
-                # 6️⃣ Download to memory and send
-                logger.info(f"📥 Downloading to memory...")
+                # 6️⃣ Method 1: Send URL directly to Telegram (let Telegram download it)
+                logger.info(f"📤 Trying direct URL send to Telegram...")
 
-                download_headers = {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                    'Accept': '*/*',
-                    'Referer': 'https://www.youtube.com/',
-                }
-
-                response = await loop.run_in_executor(
-                    None,
-                    lambda: requests.get(
+                try:
+                    await message.answer_video(
                         download_url,
-                        headers=download_headers,
-                        timeout=120,
-                        stream=True,
-                        allow_redirects=True
+                        caption=f"✅ {title}",
+                        supports_streaming=True,
+                        read_timeout=120,
+                        write_timeout=120,
+                        connect_timeout=30
                     )
-                )
+                    await status_msg.delete()
+                    logger.info("✅ YouTube Shorts sent successfully (direct URL)")
+                    return  # Success - exit early!
 
-                if response.status_code != 200:
-                    logger.error(f"Download failed: HTTP {response.status_code}")
-                    raise Exception(f"Download failed: HTTP {response.status_code}")
+                except Exception as direct_error:
+                    logger.warning(f"⚠️ Direct URL failed: {direct_error}")
+                    logger.info(f"📥 Fallback: Downloading to memory...")
 
-                content = await loop.run_in_executor(None, lambda: response.content)
-                logger.info(f"✅ Downloaded to memory: {len(content)} bytes")
+                    # 7️⃣ Method 2: Download to memory and send (fallback)
+                    download_headers = {
+                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                        'Accept': '*/*',
+                        'Referer': 'https://www.youtube.com/',
+                    }
 
-                # Send as video
-                filename = f"{title[:50]}.mp4"
-                buffer = BufferedInputFile(content, filename=filename)
+                    response = await loop.run_in_executor(
+                        None,
+                        lambda: requests.get(
+                            download_url,
+                            headers=download_headers,
+                            timeout=120,
+                            stream=True,
+                            allow_redirects=True
+                        )
+                    )
 
-                await message.answer_video(
-                    buffer,
-                    caption=f"✅ {title}",
-                    supports_streaming=True,
-                    read_timeout=120,
-                    write_timeout=120,
-                    connect_timeout=30
-                )
+                    if response.status_code != 200:
+                        logger.error(f"Download failed: HTTP {response.status_code}")
+                        raise Exception(f"Download failed: HTTP {response.status_code}")
 
-                await status_msg.delete()
-                logger.info("✅ YouTube Shorts sent successfully")
+                    content = await loop.run_in_executor(None, lambda: response.content)
+                    logger.info(f"✅ Downloaded to memory: {len(content)} bytes")
+
+                    # Send as video
+                    filename = f"{title[:50]}.mp4"
+                    buffer = BufferedInputFile(content, filename=filename)
+
+                    await message.answer_video(
+                        buffer,
+                        caption=f"✅ {title}",
+                        supports_streaming=True,
+                        read_timeout=120,
+                        write_timeout=120,
+                        connect_timeout=30
+                    )
+
+                    await status_msg.delete()
+                    logger.info("✅ YouTube Shorts sent successfully (memory download)")
 
             except Exception as e:
                 logger.error(f"YouTube Shorts download error: {e}")
