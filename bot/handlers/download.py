@@ -228,109 +228,119 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (yt-dlp bilan to'g'ridan-to'g'ri)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (RapidAPI YouTube Shorts API)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
-            file_path = None
 
             try:
-                logger.info("📹 YouTube Shorts detected - using yt-dlp direct download")
+                logger.info("📹 YouTube Shorts detected - using RapidAPI YouTube Shorts API")
 
-                # ✅ yt-dlp with proper config to bypass restrictions
-                from bot.config.settings import settings
-                cookies_path = settings.BASE_DIR / 'cookies.txt'
+                # Extract video ID from URL
+                import re
+                video_id_match = re.search(r'/shorts/([a-zA-Z0-9_-]+)', text)
+                if not video_id_match:
+                    raise Exception("Video ID topilmadi")
 
-                ydl_opts = {
-                    'format': 'best[ext=mp4]/best',  # Best quality MP4
-                    'outtmpl': str(settings.DOWNLOADS_PATH / '%(id)s.%(ext)s'),
-                    'quiet': False,
-                    'no_warnings': False,
-                    'socket_timeout': 30,
+                video_id = video_id_match.group(1)
+                logger.info(f"📹 Video ID: {video_id}")
 
-                    # ✅ Headers to bypass "not available on this app"
-                    'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                    'referer': 'https://www.youtube.com/',
+                # ✅ RapidAPI YouTube Shorts Downloader
+                api_key = os.getenv("RAPIDAPI_YOUTUBE_SHORTS_KEY") or os.getenv("RAPIDAPI_SOCIAL_KEY")
 
-                    'http_headers': {
-                        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                        'Accept-Language': 'en-us,en;q=0.5',
-                        'Sec-Fetch-Mode': 'navigate',
-                    },
+                if not api_key:
+                    raise Exception("RAPIDAPI_YOUTUBE_SHORTS_KEY not found")
 
-                    # ✅ Use mobile client to bypass restrictions
-                    'extractor_args': {
-                        'youtube': {
-                            'player_client': ['android', 'ios'],
-                            'skip': ['hls', 'dash'],
-                        }
-                    },
+                # API: YouTube video and shorts downloader by ugoBoy
+                # https://rapidapi.com/ugoBoy/api/youtube-video-and-shorts-downloader1
+                api_url = "https://youtube-video-and-shorts-downloader1.p.rapidapi.com/api/getVideo"
 
-                    'force_ipv4': True,
+                headers = {
+                    "x-rapidapi-key": api_key,
+                    "x-rapidapi-host": "youtube-video-and-shorts-downloader1.p.rapidapi.com",
+                    "Content-Type": "application/json"
                 }
 
-                # Add cookies if available
-                if cookies_path.exists():
-                    ydl_opts['cookiefile'] = str(cookies_path)
-                    logger.info(f"✅ Using cookies: {cookies_path}")
+                payload = {"videoId": video_id}
 
-                # Download video
                 loop = asyncio.get_event_loop()
 
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    # Get info first
-                    info = await loop.run_in_executor(
-                        None,
-                        lambda: ydl.extract_info(text, download=False)
+                # Get video info and download link
+                response = await loop.run_in_executor(
+                    None,
+                    lambda: requests.post(api_url, json=payload, headers=headers, timeout=30)
+                )
+
+                if response.status_code != 200:
+                    logger.error(f"API error: {response.status_code} - {response.text}")
+                    raise Exception(f"API error: {response.status_code}")
+
+                data = response.json()
+                logger.info(f"API response keys: {data.keys()}")
+
+                # Parse response
+                if not data.get("status") or data.get("status") != "success":
+                    raise Exception("API returned error status")
+
+                video_data = data.get("data", {})
+                title = video_data.get("title", "YouTube Shorts")
+
+                # Get best quality video URL
+                videos = video_data.get("videos", [])
+                if not videos:
+                    raise Exception("Video links topilmadi")
+
+                # Sort by quality and get highest
+                videos_sorted = sorted(videos, key=lambda x: int(x.get("quality", "0").replace("p", "")), reverse=True)
+                best_video = videos_sorted[0]
+                download_url = best_video.get("url")
+
+                if not download_url:
+                    raise Exception("Download URL topilmadi")
+
+                logger.info(f"✅ Best quality: {best_video.get('quality')} - {download_url[:100]}")
+
+                # ✅ Download to memory and send
+                logger.info(f"📥 Downloading to memory...")
+
+                download_headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                    'Accept': '*/*',
+                    'Referer': 'https://www.youtube.com/',
+                }
+
+                response = await loop.run_in_executor(
+                    None,
+                    lambda: requests.get(
+                        download_url,
+                        headers=download_headers,
+                        timeout=120,
+                        stream=True,
+                        allow_redirects=True
                     )
+                )
 
-                    if not info:
-                        raise Exception("Could not extract video info")
+                if response.status_code != 200:
+                    logger.error(f"Download failed: HTTP {response.status_code}")
+                    raise Exception(f"Download failed: HTTP {response.status_code}")
 
-                    title = info.get('title', 'YouTube Shorts')
-                    duration = info.get('duration', 0)
+                content = await loop.run_in_executor(None, lambda: response.content)
+                logger.info(f"✅ Downloaded to memory: {len(content)} bytes")
 
-                    # Check duration
-                    if duration > settings.MAX_VIDEO_DURATION:
-                        await status_msg.edit_text(
-                            f"⚠️ Video juda uzun: {duration}s\nMaksimal: {settings.MAX_VIDEO_DURATION}s"
-                        )
-                        return
+                # Send as video
+                filename = f"{title[:50]}.mp4"
+                buffer = BufferedInputFile(content, filename=filename)
 
-                    # Download video
-                    logger.info(f"⬇️ Downloading Shorts: {title}")
-                    info = await loop.run_in_executor(
-                        None,
-                        lambda: ydl.extract_info(text, download=True)
-                    )
-
-                    # Get downloaded file path
-                    file_path = Path(ydl.prepare_filename(info))
-
-                    if not file_path.exists():
-                        raise Exception(f"Downloaded file not found: {file_path}")
-
-                    logger.info(f"✅ Downloaded: {file_path} ({file_path.stat().st_size} bytes)")
-
-                # Send to Telegram
-                await status_msg.edit_text("📤 Yuborilmoqda...")
-
-                with open(file_path, 'rb') as video_file:
-                    await message.answer_video(
-                        BufferedInputFile(video_file.read(), filename=file_path.name),
-                        caption=f"✅ {title[:200]}",
-                        supports_streaming=True,
-                        read_timeout=120,
-                        write_timeout=120,
-                        connect_timeout=30
-                    )
+                await message.answer_video(
+                    buffer,
+                    caption=f"✅ {title}",
+                    supports_streaming=True,
+                    read_timeout=120,
+                    write_timeout=120,
+                    connect_timeout=30
+                )
 
                 await status_msg.delete()
                 logger.info("✅ YouTube Shorts sent successfully")
-
-                # Cleanup
-                if file_path and file_path.exists():
-                    file_path.unlink()
-                    logger.info(f"🗑️ Cleaned up: {file_path}")
 
             except Exception as e:
                 logger.error(f"YouTube Shorts download error: {e}")
@@ -345,10 +355,6 @@ async def handle_text(message: Message, state: FSMContext):
                     )
                 except:
                     await message.answer(MESSAGES['error_generic'])
-
-                # Cleanup on error
-                if file_path and file_path.exists():
-                    file_path.unlink()
 
         # ✅ YOUTUBE /watch?v= - AUDIO yuklash (musiqa uchun)
         elif is_youtube_url(text):
