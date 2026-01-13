@@ -278,46 +278,89 @@ async def handle_text(message: Message, state: FSMContext):
                 data = response.json()
                 logger.info(f"✅ API response keys: {list(data.keys())}")
 
-                # Debug: Log full response
-                logger.info(f"📋 Full API response: {data}")
-
                 # 5️⃣ Parse response - check for error first
                 # error: null means no error, only check if error has actual text
                 if data.get("error") is not None and data.get("error"):
                     error_msg = data.get("error", "Unknown error")
                     raise Exception(f"API error: {error_msg}")
 
-                # Navigate to contents[0]['videos']
+                # Get metadata for title
+                metadata = data.get("metadata", {})
+                title = metadata.get("title", "YouTube Shorts")
+                logger.info(f"🎬 Video title: {title}")
+
+                # Navigate through contents - each element represents a quality
                 contents = data.get("contents", [])
                 if not contents or len(contents) == 0:
                     raise Exception("No contents in API response")
 
-                first_content = contents[0]
-                title = first_content.get("title", "YouTube Shorts")
+                logger.info(f"📦 Found {len(contents)} quality options")
 
-                logger.info(f"🎬 Video title: {title}")
+                # Collect all video links from all contents
+                all_videos = []
+                for content in contents:
+                    videos = content.get("videos", [])
+                    if videos:
+                        for video in videos:
+                            quality = video.get("quality", "unknown")
+                            url = video.get("url")
+                            if url:
+                                all_videos.append({
+                                    "quality": quality,
+                                    "url": url
+                                })
+                                logger.info(f"  📹 Found: {quality}")
 
-                # Get video links
-                videos = first_content.get("videos", [])
-                if not videos:
-                    raise Exception("Video links topilmadi")
+                if not all_videos:
+                    raise Exception("No video URLs found in contents")
 
-                logger.info(f"📹 Found {len(videos)} video qualities")
+                # Sort by quality preference: 1080p > 720p > 360p
+                def quality_score(q):
+                    """Convert quality string to numeric score for sorting"""
+                    q_str = str(q).lower()
+                    if "2160" in q_str or "4k" in q_str:
+                        return 2160
+                    elif "1440" in q_str:
+                        return 1440
+                    elif "1080" in q_str:
+                        return 1080
+                    elif "720" in q_str:
+                        return 720
+                    elif "480" in q_str:
+                        return 480
+                    elif "360" in q_str:
+                        return 360
+                    else:
+                        # Try to extract number
+                        import re
+                        match = re.search(r'(\d+)', q_str)
+                        return int(match.group(1)) if match else 0
 
-                # Sort by quality (highest first)
-                videos_sorted = sorted(
-                    videos,
-                    key=lambda x: int(x.get("quality", "0").replace("p", "").replace("k", "000") or "0"),
+                # Sort by quality (prefer 720p or 1080p, not too high)
+                all_videos_sorted = sorted(
+                    all_videos,
+                    key=lambda x: quality_score(x["quality"]),
                     reverse=True
                 )
 
-                best_video = videos_sorted[0]
+                # Prefer 720p or 1080p (good balance of quality and size)
+                best_video = None
+                for video in all_videos_sorted:
+                    q_score = quality_score(video["quality"])
+                    if 720 <= q_score <= 1080:
+                        best_video = video
+                        break
+
+                # If no 720p/1080p found, use highest quality
+                if not best_video:
+                    best_video = all_videos_sorted[0]
+
                 download_url = best_video.get("url")
 
                 if not download_url:
                     raise Exception("Download URL topilmadi")
 
-                logger.info(f"✅ Best quality: {best_video.get('quality')} - {download_url[:100]}")
+                logger.info(f"✅ Selected quality: {best_video.get('quality')} - {download_url[:100]}")
 
                 # 6️⃣ Download to memory and send
                 logger.info(f"📥 Downloading to memory...")
