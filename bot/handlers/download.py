@@ -119,8 +119,118 @@ async def handle_text(message: Message, state: FSMContext):
 
     if text.startswith(("http://", "https://", "www.")):
 
-        # ✅ YOUTUBE - Musiqaga o'xshab ishlaydi!
-        if is_youtube_url(text):
+        # ✅ INSTAGRAM va YOUTUBE SHORTS - VIDEO yuklash (RapidAPI Social)
+        is_youtube_shorts = is_youtube_url(text) and ("/shorts/" in text or "/reel" in text.lower())
+
+        if is_instagram_url(text) or is_youtube_shorts:
+            status_msg = await message.answer(MESSAGES["downloading"])
+
+            try:
+                # ✅ RapidAPI Social Media Downloader (VIDEO qaytaradi)
+                social_downloader = RapidAPISocialDownloader()
+                media_info = await social_downloader.download_info(text)
+
+                if not media_info:
+                    raise Exception("Media yuklab bo'lmadi")
+
+                download_url = media_info["url"]
+                title = media_info.get("title", "Media")
+                media_type = media_info.get("type", "video")
+
+                # ✅ Download to memory (RAM) and send as stream - NO DISK!
+                logger.info(f"📥 Downloading from URL to memory: {download_url[:100]}")
+
+                loop = asyncio.get_event_loop()
+
+                # Headers to bypass IP restrictions
+                download_headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'Accept': '*/*',
+                    'Accept-Language': 'en-US,en;q=0.9',
+                    'Accept-Encoding': 'identity',
+                    'Origin': 'https://www.youtube.com',
+                    'Referer': 'https://www.youtube.com/',
+                    'Sec-Fetch-Dest': 'video',
+                    'Sec-Fetch-Mode': 'no-cors',
+                    'Sec-Fetch-Site': 'cross-site',
+                }
+
+                # Download file to memory
+                response = await loop.run_in_executor(
+                    None,
+                    lambda: requests.get(
+                        download_url,
+                        headers=download_headers,
+                        timeout=120,
+                        stream=True,
+                        allow_redirects=True
+                    )
+                )
+
+                if response.status_code != 200:
+                    logger.error(f"Download failed: HTTP {response.status_code}")
+                    logger.error(f"Response headers: {dict(response.headers)}")
+                    raise Exception(f"Download failed: HTTP {response.status_code}")
+
+                # Read content to memory (bytes)
+                content = await loop.run_in_executor(None, lambda: response.content)
+                logger.info(f"✅ Downloaded to memory: {len(content)} bytes")
+
+                # Create BufferedInputFile (in-memory file)
+                if media_type == "image":
+                    filename = f"{title[:50]}.jpg"
+                    buffer = BufferedInputFile(content, filename=filename)
+                    await message.answer_photo(
+                        buffer,
+                        caption=f"✅ {title}"
+                    )
+                else:
+                    filename = f"{title[:50]}.mp4"
+                    buffer = BufferedInputFile(content, filename=filename)
+
+                    # Retry mechanism for flood control
+                    max_retries = 3
+                    retry_delay = 2
+
+                    for attempt in range(max_retries):
+                        try:
+                            await message.answer_video(
+                                buffer,
+                                caption=f"✅ {title}",
+                                supports_streaming=True,
+                                read_timeout=120,
+                                write_timeout=120,
+                                connect_timeout=30
+                            )
+                            break  # Success!
+                        except Exception as send_error:
+                            if "flood control" in str(send_error).lower() or "retry after" in str(send_error).lower():
+                                if attempt < max_retries - 1:
+                                    import re
+                                    match = re.search(r'retry after (\d+)', str(send_error), re.IGNORECASE)
+                                    wait_time = int(match.group(1)) if match else retry_delay
+                                    logger.info(f"⏳ Flood control: waiting {wait_time}s")
+                                    await asyncio.sleep(wait_time)
+                                else:
+                                    raise
+                            else:
+                                raise
+
+                await status_msg.delete()
+
+            except Exception as e:
+                logger.error(f"Social media download error: {e}")
+                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`', '\\`')
+                try:
+                    await status_msg.edit_text(
+                        f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
+                        parse_mode=None
+                    )
+                except:
+                    await message.answer(MESSAGES['error_generic'])
+
+        # ✅ YOUTUBE /watch?v= - AUDIO yuklash (musiqa uchun)
+        elif is_youtube_url(text):
             status_msg = await message.answer(MESSAGES["downloading"])
             file_path = None
 
@@ -239,47 +349,6 @@ async def handle_text(message: Message, state: FSMContext):
                     await message.answer(MESSAGES['error_generic'])
             finally:
                 cleanup_file(file_path)
-
-        # ✅ INSTAGRAM - RapidAPI Social
-        elif is_instagram_url(text):
-            status_msg = await message.answer(MESSAGES["downloading"])
-
-            try:
-                social_downloader = RapidAPISocialDownloader()
-                media_info = await social_downloader.download_info(text)
-
-                if not media_info:
-                    raise Exception("Instagram media topilmadi")
-
-                download_url = media_info["url"]
-                title = media_info.get("title", "Instagram Media")
-                media_type = media_info.get("type", "video")
-
-                # ✅ To'g'ridan-to'g'ri URL yuborish
-                if media_type == "image":
-                    await message.answer_photo(download_url, caption=f"✅ {title}")
-                else:
-                    await message.answer_video(
-                        download_url,
-                        caption=f"✅ {title}",
-                        supports_streaming=True
-                    )
-
-                await status_msg.delete()
-
-            except Exception as e:
-                logger.error(f"Instagram download error: {e}")
-                import traceback
-                logger.error(f"Traceback: {traceback.format_exc()}")
-
-                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[')
-                try:
-                    await status_msg.edit_text(
-                        f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
-                        parse_mode=None
-                    )
-                except:
-                    await message.answer(MESSAGES['error_generic'])
 
         # Facebook/Pinterest
         elif is_facebook_or_pinterest_url(text):
