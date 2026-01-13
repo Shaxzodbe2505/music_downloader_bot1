@@ -119,10 +119,8 @@ async def handle_text(message: Message, state: FSMContext):
 
     if text.startswith(("http://", "https://", "www.")):
 
-        # ✅ INSTAGRAM va YOUTUBE SHORTS - VIDEO yuklash (RapidAPI Social)
-        is_youtube_shorts = is_youtube_url(text) and ("/shorts/" in text or "/reel" in text.lower())
-
-        if is_instagram_url(text) or is_youtube_shorts:
+        # ✅ INSTAGRAM - VIDEO yuklash (RapidAPI Social)
+        if is_instagram_url(text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
             try:
@@ -229,6 +227,45 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (yt-dlp, chunki Google IP-locked)
+        elif is_youtube_url(text) and ("/shorts/" in text):
+            status_msg = await message.answer(MESSAGES["downloading"])
+            file_path = None
+
+            try:
+                from bot.config.settings import settings
+
+                # YouTube Shorts uchun yt-dlp ishlatish (RapidAPI IP-locked muammosi yo'q)
+                logger.info("📹 YouTube Shorts detected - using yt-dlp for video")
+                yt_multi = YouTubeMultiCookieDownloader()
+                result = await yt_multi.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
+
+                if not result:
+                    raise Exception("YouTube Shorts yuklab bo'lmadi")
+
+                # Send from disk
+                file_path = result["file_path"]
+                title = result.get("title", "YouTube Shorts")
+
+                await _send_local_file(message, file_path, title)
+                await status_msg.delete()
+
+            except Exception as e:
+                logger.error(f"YouTube Shorts download error: {e}")
+                import traceback
+                logger.error(f"Traceback: {traceback.format_exc()}")
+
+                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[')
+                try:
+                    await status_msg.edit_text(
+                        f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
+                        parse_mode=None
+                    )
+                except:
+                    await message.answer(MESSAGES['error_generic'])
+            finally:
+                cleanup_file(file_path)
+
         # ✅ YOUTUBE /watch?v= - AUDIO yuklash (musiqa uchun)
         elif is_youtube_url(text):
             status_msg = await message.answer(MESSAGES["downloading"])
@@ -237,29 +274,28 @@ async def handle_text(message: Message, state: FSMContext):
             try:
                 from bot.config.settings import settings
 
-                # 1) Try RapidAPI for VIDEO
+                # 1) Try RapidAPI for AUDIO (musiqa)
                 yt_downloader = RapidAPIYouTubeDownloader()
-                result = await yt_downloader.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
+                result = await yt_downloader.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
                 if result and result.get("direct_url"):
-                    # ✅ Video URL mavjud - Telegram'ga to'g'ridan-to'g'ri yubor (musiqadek)
-                    logger.info(f"✅ Got RapidAPI video URL: {result.get('title')}")
+                    # ✅ Audio URL mavjud - yuborish
+                    logger.info(f"✅ Got RapidAPI audio URL: {result.get('title')}")
 
-                    # Retry mechanism for flood control (musiqadek)
                     max_retries = 3
                     retry_delay = 2
 
                     for attempt in range(max_retries):
                         try:
-                            await message.answer_video(
+                            await message.answer_audio(
                                 result["direct_url"],
-                                caption=f"✅ {result.get('title', 'YouTube Video')}",
-                                supports_streaming=True,
+                                title=result.get("title", "YouTube Audio"),
+                                caption=f"✅ {result.get('title', 'YouTube Audio')}",
                                 read_timeout=90,
                                 write_timeout=90,
                                 connect_timeout=30
                             )
-                            break  # Success!
+                            break
                         except Exception as send_error:
                             error_str = str(send_error).lower()
                             if "flood control" in error_str or "retry after" in error_str:
@@ -276,44 +312,6 @@ async def handle_text(message: Message, state: FSMContext):
 
                     await status_msg.delete()
                     return
-
-                # 2) Try RapidAPI for AUDIO if video failed
-                if not result:
-                    logger.info("Video failed, trying audio...")
-                    result = await yt_downloader.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
-
-                    if result and result.get("direct_url"):
-                        # ✅ Audio URL mavjud - yuborish
-                        max_retries = 3
-                        retry_delay = 2
-
-                        for attempt in range(max_retries):
-                            try:
-                                await message.answer_audio(
-                                    result["direct_url"],
-                                    title=result.get("title", "YouTube Audio"),
-                                    caption=f"✅ {result.get('title', 'YouTube Audio')}",
-                                    read_timeout=90,
-                                    write_timeout=90,
-                                    connect_timeout=30
-                                )
-                                break
-                            except Exception as send_error:
-                                error_str = str(send_error).lower()
-                                if "flood control" in error_str or "retry after" in error_str:
-                                    if attempt < max_retries - 1:
-                                        import re
-                                        match = re.search(r'retry after (\d+)', str(send_error), re.IGNORECASE)
-                                        wait_time = int(match.group(1)) if match else retry_delay
-                                        logger.info(f"⏳ Flood control: waiting {wait_time}s")
-                                        await asyncio.sleep(wait_time)
-                                    else:
-                                        raise
-                                else:
-                                    raise
-
-                        await status_msg.delete()
-                        return
 
                 # 3) Fallback to yt-dlp (disk file)
                 if not result or not result.get("direct_url"):
