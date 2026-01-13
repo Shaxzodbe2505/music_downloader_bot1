@@ -228,43 +228,34 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (RapidAPI YouTube Shorts API)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (RapidAPI Social Media Video Downloader)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
             try:
-                logger.info("📹 YouTube Shorts detected - using RapidAPI YouTube Shorts API")
+                logger.info("📹 YouTube Shorts detected - using RapidAPI Social Media Video Downloader")
 
-                # Extract video ID from URL
-                import re
-                video_id_match = re.search(r'/shorts/([a-zA-Z0-9_-]+)', text)
-                if not video_id_match:
-                    raise Exception("Video ID topilmadi")
-
-                video_id = video_id_match.group(1)
-                logger.info(f"📹 Video ID: {video_id}")
-
-                # ✅ RapidAPI YouTube Shorts Downloader
+                # ✅ RapidAPI Social Media Video Downloader by emmanueldavidyou
+                # API: https://rapidapi.com/emmanueldavidyou/api/social-media-video-downloader
                 api_key = os.getenv("RAPIDAPI_YOUTUBE_SHORTS_KEY") or os.getenv("RAPIDAPI_SOCIAL_KEY")
 
                 if not api_key:
                     raise Exception("RAPIDAPI_YOUTUBE_SHORTS_KEY not found")
 
-                # API: YouTube video and shorts downloader by ugoBoy
-                # https://rapidapi.com/ugoBoy/api/youtube-video-and-shorts-downloader1
-                api_url = "https://youtube-video-and-shorts-downloader1.p.rapidapi.com/api/getVideo"
+                api_url = "https://social-media-video-downloader.p.rapidapi.com/smvd/get/all"
 
                 headers = {
                     "x-rapidapi-key": api_key,
-                    "x-rapidapi-host": "youtube-video-and-shorts-downloader1.p.rapidapi.com",
+                    "x-rapidapi-host": "social-media-video-downloader.p.rapidapi.com",
                     "Content-Type": "application/json"
                 }
 
-                payload = {"videoId": video_id}
+                payload = {"url": text}
 
                 loop = asyncio.get_event_loop()
 
                 # Get video info and download link
+                logger.info(f"📡 Calling API with URL: {text}")
                 response = await loop.run_in_executor(
                     None,
                     lambda: requests.post(api_url, json=payload, headers=headers, timeout=30)
@@ -275,29 +266,35 @@ async def handle_text(message: Message, state: FSMContext):
                     raise Exception(f"API error: {response.status_code}")
 
                 data = response.json()
-                logger.info(f"API response keys: {data.keys()}")
+                logger.info(f"✅ API response: {data}")
 
-                # Parse response
-                if not data.get("status") or data.get("status") != "success":
-                    raise Exception("API returned error status")
+                # Parse response - API returns direct links
+                if not data.get("success"):
+                    error_msg = data.get("message", "Unknown error")
+                    raise Exception(f"API error: {error_msg}")
 
-                video_data = data.get("data", {})
-                title = video_data.get("title", "YouTube Shorts")
+                title = data.get("title", "YouTube Shorts")
 
-                # Get best quality video URL
-                videos = video_data.get("videos", [])
-                if not videos:
+                # Get video link (highest quality)
+                links = data.get("links", [])
+                if not links:
                     raise Exception("Video links topilmadi")
 
-                # Sort by quality and get highest
-                videos_sorted = sorted(videos, key=lambda x: int(x.get("quality", "0").replace("p", "")), reverse=True)
-                best_video = videos_sorted[0]
-                download_url = best_video.get("url")
+                # Find highest quality video link
+                download_url = None
+                for link in links:
+                    if link.get("quality") and "video" in link.get("link", "").lower():
+                        download_url = link.get("link")
+                        break
+
+                # If no quality-specific link, use first available
+                if not download_url and links:
+                    download_url = links[0].get("link")
 
                 if not download_url:
                     raise Exception("Download URL topilmadi")
 
-                logger.info(f"✅ Best quality: {best_video.get('quality')} - {download_url[:100]}")
+                logger.info(f"✅ Got download URL: {download_url[:100]}")
 
                 # ✅ Download to memory and send
                 logger.info(f"📥 Downloading to memory...")
