@@ -228,200 +228,80 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (RapidAPI Social Media Video Downloader)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (Cobalt API - bepul va ishonchli!)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
             try:
-                logger.info("📹 YouTube Shorts detected - using RapidAPI Social Media Video Downloader")
+                logger.info("📹 YouTube Shorts detected - using Cobalt API")
 
-                # 1️⃣ Extract video ID from URL
-                import re
-                video_id_match = re.search(r'/shorts/([a-zA-Z0-9_-]+)', text)
-                if not video_id_match:
-                    raise Exception("Video ID topilmadi")
+                # 🌐 Cobalt API - Open source, free, Telegram-friendly
+                # Official: https://github.com/imputnet/cobalt
+                # Public instance: https://api.cobalt.tools
 
-                video_id = video_id_match.group(1)
-                logger.info(f"📹 Video ID extracted: {video_id}")
+                cobalt_url = "https://api.cobalt.tools/api/json"
 
-                # 2️⃣ RapidAPI Social Media Video Downloader by emmanueldavidyou
-                # API: https://rapidapi.com/emmanueldavidyou/api/social-media-video-downloader
-                api_key = os.getenv("RAPIDAPI_YOUTUBE_SHORTS_KEY") or os.getenv("RAPIDAPI_SOCIAL_KEY")
-
-                if not api_key:
-                    raise Exception("RAPIDAPI_YOUTUBE_SHORTS_KEY not found")
-
-                # 3️⃣ Correct endpoint (GET method, not POST!)
-                api_url = "https://social-media-video-downloader.p.rapidapi.com/youtube/v3/video/details"
-
-                headers = {
-                    "x-rapidapi-key": api_key,
-                    "x-rapidapi-host": "social-media-video-downloader.p.rapidapi.com"
+                payload = {
+                    "url": text,
+                    "videoQuality": "720"  # 720p (optimal for Telegram)
                 }
-
-                # 4️⃣ Use params (not payload) with videoId
-                querystring = {"videoId": video_id}
 
                 loop = asyncio.get_event_loop()
 
-                # Get video info and download link (GET request!)
-                logger.info(f"📡 Calling API with video ID: {video_id}")
+                # Call Cobalt API
+                logger.info(f"📡 Calling Cobalt API with URL: {text}")
                 response = await loop.run_in_executor(
                     None,
-                    lambda: requests.get(api_url, headers=headers, params=querystring, timeout=30)
+                    lambda: requests.post(
+                        cobalt_url,
+                        json=payload,
+                        headers={
+                            "Accept": "application/json",
+                            "Content-Type": "application/json"
+                        },
+                        timeout=30
+                    )
                 )
 
                 if response.status_code != 200:
-                    logger.error(f"API error: {response.status_code} - {response.text}")
-                    raise Exception(f"API error: {response.status_code}")
+                    logger.error(f"Cobalt API error: {response.status_code} - {response.text}")
+                    raise Exception(f"Cobalt API error: {response.status_code}")
 
                 data = response.json()
-                logger.info(f"✅ API response keys: {list(data.keys())}")
+                logger.info(f"✅ Cobalt API response: {data}")
 
-                # 5️⃣ Parse response - check for error first
-                # error: null means no error, only check if error has actual text
-                if data.get("error") is not None and data.get("error"):
-                    error_msg = data.get("error", "Unknown error")
-                    raise Exception(f"API error: {error_msg}")
+                # Parse Cobalt response
+                status = data.get("status")
 
-                # Get metadata for title
-                metadata = data.get("metadata", {})
-                title = metadata.get("title", "YouTube Shorts")
-                logger.info(f"🎬 Video title: {title}")
+                if status == "error" or status == "rate-limit":
+                    error_text = data.get("text", "Unknown error")
+                    raise Exception(f"Cobalt error: {error_text}")
 
-                # Navigate through contents - each element represents a quality
-                contents = data.get("contents", [])
-                if not contents or len(contents) == 0:
-                    raise Exception("No contents in API response")
-
-                logger.info(f"📦 Found {len(contents)} quality options")
-
-                # Collect all video links from all contents
-                all_videos = []
-                for content in contents:
-                    videos = content.get("videos", [])
-                    if videos:
-                        for video in videos:
-                            quality = video.get("quality", "unknown")
-                            url = video.get("url")
-                            if url:
-                                all_videos.append({
-                                    "quality": quality,
-                                    "url": url
-                                })
-                                logger.info(f"  📹 Found: {quality}")
-
-                if not all_videos:
-                    raise Exception("No video URLs found in contents")
-
-                # Sort by quality preference: 1080p > 720p > 360p
-                def quality_score(q):
-                    """Convert quality string to numeric score for sorting"""
-                    q_str = str(q).lower()
-                    if "2160" in q_str or "4k" in q_str:
-                        return 2160
-                    elif "1440" in q_str:
-                        return 1440
-                    elif "1080" in q_str:
-                        return 1080
-                    elif "720" in q_str:
-                        return 720
-                    elif "480" in q_str:
-                        return 480
-                    elif "360" in q_str:
-                        return 360
-                    else:
-                        # Try to extract number
-                        import re
-                        match = re.search(r'(\d+)', q_str)
-                        return int(match.group(1)) if match else 0
-
-                # Sort by quality (prefer 720p or 1080p, not too high)
-                all_videos_sorted = sorted(
-                    all_videos,
-                    key=lambda x: quality_score(x["quality"]),
-                    reverse=True
-                )
-
-                # Prefer 720p or 1080p (good balance of quality and size)
-                best_video = None
-                for video in all_videos_sorted:
-                    q_score = quality_score(video["quality"])
-                    if 720 <= q_score <= 1080:
-                        best_video = video
-                        break
-
-                # If no 720p/1080p found, use highest quality
-                if not best_video:
-                    best_video = all_videos_sorted[0]
-
-                download_url = best_video.get("url")
+                # Get video URL from Cobalt
+                download_url = data.get("url")
 
                 if not download_url:
-                    raise Exception("Download URL topilmadi")
+                    raise Exception("Video URL topilmadi Cobalt javobida")
 
-                logger.info(f"✅ Selected quality: {best_video.get('quality')} - {download_url[:100]}")
+                logger.info(f"✅ Got Cobalt download URL: {download_url[:100]}")
 
-                # 6️⃣ Method 1: Send URL directly to Telegram (let Telegram download it)
-                logger.info(f"📤 Trying direct URL send to Telegram...")
+                # Get title (Cobalt doesn't provide title, use generic)
+                title = "YouTube Shorts"
 
-                try:
-                    await message.answer_video(
-                        download_url,
-                        caption=f"✅ {title}",
-                        supports_streaming=True,
-                        read_timeout=120,
-                        write_timeout=120,
-                        connect_timeout=30
-                    )
-                    await status_msg.delete()
-                    logger.info("✅ YouTube Shorts sent successfully (direct URL)")
-                    return  # Success - exit early!
+                # 📤 Send URL directly to Telegram (Cobalt URLs work perfectly!)
+                logger.info(f"📤 Sending video to Telegram...")
 
-                except Exception as direct_error:
-                    logger.warning(f"⚠️ Direct URL failed: {direct_error}")
-                    logger.info(f"📥 Fallback: Downloading to memory...")
+                await message.answer_video(
+                    download_url,
+                    caption=f"✅ {title}",
+                    supports_streaming=True,
+                    read_timeout=120,
+                    write_timeout=120,
+                    connect_timeout=30
+                )
 
-                    # 7️⃣ Method 2: Download to memory and send (fallback)
-                    download_headers = {
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                        'Accept': '*/*',
-                        'Referer': 'https://www.youtube.com/',
-                    }
-
-                    response = await loop.run_in_executor(
-                        None,
-                        lambda: requests.get(
-                            download_url,
-                            headers=download_headers,
-                            timeout=120,
-                            stream=True,
-                            allow_redirects=True
-                        )
-                    )
-
-                    if response.status_code != 200:
-                        logger.error(f"Download failed: HTTP {response.status_code}")
-                        raise Exception(f"Download failed: HTTP {response.status_code}")
-
-                    content = await loop.run_in_executor(None, lambda: response.content)
-                    logger.info(f"✅ Downloaded to memory: {len(content)} bytes")
-
-                    # Send as video
-                    filename = f"{title[:50]}.mp4"
-                    buffer = BufferedInputFile(content, filename=filename)
-
-                    await message.answer_video(
-                        buffer,
-                        caption=f"✅ {title}",
-                        supports_streaming=True,
-                        read_timeout=120,
-                        write_timeout=120,
-                        connect_timeout=30
-                    )
-
-                    await status_msg.delete()
-                    logger.info("✅ YouTube Shorts sent successfully (memory download)")
+                await status_msg.delete()
+                logger.info("✅ YouTube Shorts sent successfully via Cobalt API")
 
             except Exception as e:
                 logger.error(f"YouTube Shorts download error: {e}")
