@@ -140,13 +140,36 @@ async def handle_text(message: Message, state: FSMContext):
                 title = media_info.get("title", "Media")
                 media_type = media_info.get("type", "video")
 
-                # ✅ Send directly via URL (Telegram downloads it)
+                # ✅ Download to memory (RAM) and send as stream - NO DISK!
+                logger.info(f"📥 Downloading from URL to memory: {download_url[:100]}")
+
+                loop = asyncio.get_event_loop()
+
+                # Download file to memory
+                response = await loop.run_in_executor(
+                    None,
+                    lambda: requests.get(download_url, timeout=120, stream=True)
+                )
+
+                if response.status_code != 200:
+                    raise Exception(f"Download failed: HTTP {response.status_code}")
+
+                # Read content to memory (bytes)
+                content = await loop.run_in_executor(None, lambda: response.content)
+                logger.info(f"✅ Downloaded to memory: {len(content)} bytes")
+
+                # Create BufferedInputFile (in-memory file)
                 if media_type == "image":
+                    filename = f"{title[:50]}.jpg"
+                    buffer = BufferedInputFile(content, filename=filename)
                     await message.answer_photo(
-                        download_url,
+                        buffer,
                         caption=f"✅ {title}"
                     )
                 else:
+                    filename = f"{title[:50]}.mp4"
+                    buffer = BufferedInputFile(content, filename=filename)
+
                     # Retry mechanism for flood control
                     max_retries = 3
                     retry_delay = 2
@@ -154,11 +177,11 @@ async def handle_text(message: Message, state: FSMContext):
                     for attempt in range(max_retries):
                         try:
                             await message.answer_video(
-                                download_url,
+                                buffer,
                                 caption=f"✅ {title}",
                                 supports_streaming=True,
-                                read_timeout=90,
-                                write_timeout=90,
+                                read_timeout=120,
+                                write_timeout=120,
                                 connect_timeout=30
                             )
                             break  # Success!
