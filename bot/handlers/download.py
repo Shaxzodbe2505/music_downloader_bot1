@@ -99,7 +99,8 @@ async def _send_local_file(message: Message, file_path: str, title: str):
 
 async def download_media_to_memory(url: str, media_type: str = "video") -> tuple[bytes, str]:
     """
-    ✅ YANGI FUNKSIYA: Media'ni xotirada yuklab olish (RAM)
+    Download media to memory (RAM) - for Instagram, TikTok, etc.
+    NOT for YouTube (YouTube needs special cookies/tokens).
 
     Returns: (content_bytes, filename)
     """
@@ -107,7 +108,7 @@ async def download_media_to_memory(url: str, media_type: str = "video") -> tuple
 
     loop = asyncio.get_event_loop()
 
-    # ✅ Headers - IP restriction'ni bypass qilish uchun
+    # Headers for Instagram/TikTok
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Accept': '*/*',
@@ -120,7 +121,6 @@ async def download_media_to_memory(url: str, media_type: str = "video") -> tuple
         'Sec-Fetch-Site': 'cross-site',
     }
 
-    # ✅ Download - stream=True (katta fayllar uchun)
     response = await loop.run_in_executor(
         None,
         lambda: requests.get(
@@ -137,11 +137,9 @@ async def download_media_to_memory(url: str, media_type: str = "video") -> tuple
         logger.error(f"Response headers: {dict(response.headers)}")
         raise Exception(f"Download failed: HTTP {response.status_code}")
 
-    # ✅ Xotiraga yuklab olish
     content = await loop.run_in_executor(None, lambda: response.content)
     logger.info(f"✅ Downloaded to memory: {len(content):,} bytes ({len(content) / 1024 / 1024:.2f} MB)")
 
-    # ✅ Filename yaratish
     if media_type == "image":
         filename = "image.jpg"
     elif media_type == "audio":
@@ -156,12 +154,10 @@ async def download_media_to_memory(url: str, media_type: str = "video") -> tuple
 async def handle_text(message: Message, state: FSMContext):
     """Handle text messages (URLs or search queries)."""
 
-    # ✅ Kinolar bo'limida bo'lsa, musiqa qidirmasin
     current_state = await state.get_state()
     if current_state == MovieBrowsingStates.browsing_movies:
         return
 
-    # ✅ Check subscription
     user_id = message.from_user.id
     is_subscribed = await check_user_subscription(message.bot, user_id)
 
@@ -174,32 +170,82 @@ async def handle_text(message: Message, state: FSMContext):
 
     text = message.text.strip()
 
-    # Check if it's a URL
     if text.startswith(("http://", "https://", "www.")):
-        # ✅ Instagram va YouTube - RapidAPI Social orqali
-        if is_instagram_url(text) or is_youtube_url(text):
+
+        # ✅ YOUTUBE - maxsus downloader (yt-dlp yoki RapidAPI)
+        if is_youtube_url(text):
+            status_msg = await message.answer(MESSAGES["downloading"])
+            file_path = None
+
+            try:
+                from bot.config.settings import settings
+
+                # 1) RapidAPI orqali video/audio yuklab ko'rish
+                yt_downloader = RapidAPIYouTubeDownloader()
+                result = await yt_downloader.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
+
+                if not result:
+                    result = await yt_downloader.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+
+                # 2) Agar RapidAPI ishlamasa - yt-dlp multi-cookie
+                if not result:
+                    logger.warning("RapidAPI failed for YouTube, trying multi-cookie yt-dlp...")
+                    yt_multi = YouTubeMultiCookieDownloader()
+
+                    # Video then audio fallback
+                    result = await yt_multi.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
+                    if not result:
+                        result = await yt_multi.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
+
+                if not result:
+                    raise Exception("YouTube yuklab bo'lmadi (RapidAPI va yt-dlp)")
+
+                file_path = result["file_path"]
+                title = result.get("title", "YouTube Media")
+
+                await _send_local_file(message, file_path, title)
+                await status_msg.delete()
+
+            except Exception as e:
+                logger.error(f"YouTube download error: {e}")
+                import traceback
+                logger.error(f"Traceback: {traceback.format_exc()}")
+
+                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[')
+                try:
+                    await status_msg.edit_text(
+                        f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
+                        parse_mode=None
+                    )
+                except:
+                    await message.answer(MESSAGES['error_generic'])
+            finally:
+                cleanup_file(file_path)
+
+        # ✅ INSTAGRAM - RapidAPI Social + xotirada yuklab olish
+        elif is_instagram_url(text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
             try:
-                # ✅ 1) RapidAPI'dan media info olish
+                # 1) RapidAPI'dan media info olish
                 social_downloader = RapidAPISocialDownloader()
                 media_info = await social_downloader.download_info(text)
 
                 if not media_info:
-                    raise Exception("Media topilmadi")
+                    raise Exception("Instagram media topilmadi")
 
                 download_url = media_info["url"]
-                title = media_info.get("title", "Media")
+                title = media_info.get("title", "Instagram Media")
                 media_type = media_info.get("type", "video")
 
-                # ✅ 2) Xotirada yuklab olish (RAM) - disk'ga saqlamasdan!
+                # 2) Xotirada yuklab olish (Instagram URL'lar ishonchli)
                 content, filename = await download_media_to_memory(download_url, media_type)
 
-                # ✅ 3) BufferedInputFile yaratish
+                # 3) BufferedInputFile yaratish
                 filename_with_title = f"{title[:50]}.{filename.split('.')[-1]}"
                 buffer = BufferedInputFile(content, filename=filename_with_title)
 
-                # ✅ 4) Telegram'ga yuborish (retry mechanism bilan)
+                # 4) Telegram'ga yuborish
                 max_retries = 3
                 retry_delay = 2
 
@@ -216,7 +262,7 @@ async def handle_text(message: Message, state: FSMContext):
                                 title=title,
                                 caption=f"✅ {title}"
                             )
-                        else:  # video
+                        else:
                             await message.answer_video(
                                 buffer,
                                 caption=f"✅ {title}",
@@ -225,12 +271,11 @@ async def handle_text(message: Message, state: FSMContext):
                                 write_timeout=120,
                                 connect_timeout=30
                             )
-                        break  # Success!
+                        break
 
                     except Exception as send_error:
                         error_msg = str(send_error).lower()
 
-                        # ✅ Flood control
                         if "flood control" in error_msg or "retry after" in error_msg:
                             if attempt < max_retries - 1:
                                 import re
@@ -239,7 +284,6 @@ async def handle_text(message: Message, state: FSMContext):
                                 logger.info(f"⏳ Flood control: waiting {wait_time}s")
                                 await asyncio.sleep(wait_time)
 
-                                # ✅ Buffer'ni reset qilish (qayta yuborish uchun)
                                 buffer = BufferedInputFile(content, filename=filename_with_title)
                             else:
                                 raise
@@ -249,12 +293,11 @@ async def handle_text(message: Message, state: FSMContext):
                 await status_msg.delete()
 
             except Exception as e:
-                logger.error(f"Social media download error: {e}")
+                logger.error(f"Instagram download error: {e}")
                 import traceback
                 logger.error(f"Traceback: {traceback.format_exc()}")
 
-                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`',
-                                                                                                              '\\`')
+                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[')
                 try:
                     await status_msg.edit_text(
                         f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
@@ -312,32 +355,15 @@ async def handle_text(message: Message, state: FSMContext):
             status_msg = await message.answer(MESSAGES["downloading"])
             file_path = None
             try:
-                if is_youtube_url(text):
-                    from bot.config.settings import settings
-                    yt_downloader = RapidAPIYouTubeDownloader()
+                downloader = MediaDownloader()
 
-                    result = await yt_downloader.download(text, mode="video", downloads_path=settings.DOWNLOADS_PATH)
-                    if not result:
-                        result = await yt_downloader.download(text, mode="audio",
-                                                              downloads_path=settings.DOWNLOADS_PATH)
+                try:
+                    result = await downloader.download(text, mode="video")
+                except Exception:
+                    result = None
 
-                    if not result:
-                        logger.warning("RapidAPI failed, trying multi-cookie yt-dlp...")
-                        yt_multi = YouTubeMultiCookieDownloader()
-                        result = await yt_multi.download(text, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
-
-                    if not result:
-                        raise Exception("YouTube yuklab bo'lmadi")
-                else:
-                    downloader = MediaDownloader()
-
-                    try:
-                        result = await downloader.download(text, mode="video")
-                    except Exception:
-                        result = None
-
-                    if not result:
-                        result = await downloader.download(text, mode="audio")
+                if not result:
+                    result = await downloader.download(text, mode="audio")
 
                 file_path = result["file_path"]
                 title = result.get("title", "Media")
@@ -417,7 +443,6 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         await callback.answer("URL topilmadi. Qayta urinib ko'ring.", show_alert=True)
         return
 
-    # Cache check
     cached_file_id = audio_cache.get(url)
     if cached_file_id:
         logger.info(f"Cache hit! Sending cached audio instantly")
