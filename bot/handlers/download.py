@@ -251,7 +251,6 @@ async def handle_text(message: Message, state: FSMContext):
                     raise Exception("RAPIDAPI_YOUTUBE_SHORTS_KEY topilmadi")
 
                 # API endpoint
-                # ✅ YANGI (ishlaydi):
                 api_url = "https://youtube-mp36.p.rapidapi.com/dl"
 
                 headers = {
