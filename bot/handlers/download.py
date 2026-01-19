@@ -84,17 +84,17 @@ async def _send_local_file(message: Message, file_path: str, title: str):
         await message.answer_audio(
             media_file,
             title=title,
-            caption="👉@yukla_tube_bot"
+            caption="👉@yukla\_tube\_bot"
         )
     elif ext in image_exts:
         await message.answer_photo(
             media_file,
-            caption="👉@yukla_tube_bot"
+            caption="👉@yukla\_tube\_bot"
         )
     else:
         await message.answer_video(
             media_file,
-            caption="👉@yukla_tube_bot"
+            caption="👉@yukla\_tube\_bot"
         )
 
 
@@ -181,7 +181,7 @@ async def handle_text(message: Message, state: FSMContext):
                     buffer = BufferedInputFile(content, filename=filename)
                     await message.answer_photo(
                         buffer,
-                        caption="👉@yukla_tube_bot"
+                        caption="👉@yukla\_tube\_bot"
                     )
                 else:
                     filename = f"{title[:50]}.mp4"
@@ -195,7 +195,7 @@ async def handle_text(message: Message, state: FSMContext):
                         try:
                             await message.answer_video(
                                 buffer,
-                                caption="👉@yukla_tube_bot",
+                                caption="👉@yukla\_tube\_bot",
                                 supports_streaming=True,
                                 read_timeout=120,
                                 write_timeout=120,
@@ -277,7 +277,7 @@ async def handle_text(message: Message, state: FSMContext):
                     if download_url:
                         await message.answer_video(
                             download_url,
-                            caption=f"🎬 {title}\n\n👉@yukla_tube_bot",
+                            caption=f"🎬 {title}\n\n👉@yukla\_tube\_bot",
                             supports_streaming=True
                         )
                         await status_msg.delete()
@@ -315,7 +315,7 @@ async def handle_text(message: Message, state: FSMContext):
                 # Send to Telegram
                 await message.answer_video(
                     download_url,
-                    caption="👉@yukla_tube_bot",
+                    caption="👉@yukla\_tube\_bot",
                     supports_streaming=True,
                     read_timeout=120,
                     write_timeout=120,
@@ -363,7 +363,7 @@ async def handle_text(message: Message, state: FSMContext):
                             await message.answer_audio(
                                 result["direct_url"],
                                 title=result.get("title", "YouTube Audio"),
-                                caption="👉@yukla_tube_bot",
+                                caption="👉@yukla\_tube\_bot",
                                 read_timeout=90,
                                 write_timeout=90,
                                 connect_timeout=30
@@ -435,9 +435,9 @@ async def handle_text(message: Message, state: FSMContext):
                         break
                     try:
                         if item.kind == "image":
-                            await message.answer_photo(item.url, caption="👉@yukla_tube_bot")
+                            await message.answer_photo(item.url, caption="👉@yukla\_tube\_bot")
                         elif item.kind == "video":
-                            await message.answer_video(item.url, caption="👉@yukla_tube_bot", supports_streaming=True)
+                            await message.answer_video(item.url, caption="👉@yukla\_tube\_bot", supports_streaming=True)
                         else:
                             continue
                         sent += 1
@@ -449,9 +449,9 @@ async def handle_text(message: Message, state: FSMContext):
                             filename = "image.jpg" if item.kind == "image" else "video.mp4"
                             buf = BufferedInputFile(data, filename=filename)
                             if item.kind == "image":
-                                await message.answer_photo(buf, caption="👉@yukla_tube_bot")
+                                await message.answer_photo(buf, caption="👉@yukla\_tube\_bot")
                             else:
-                                await message.answer_video(buf, caption="👉@yukla_tube_bot", supports_streaming=True)
+                                await message.answer_video(buf, caption="👉@yukla\_tube\_bot", supports_streaming=True)
                             sent += 1
                         except Exception as ex:
                             logger.warning(f"Failed to send media fallback: {ex}")
@@ -489,9 +489,9 @@ async def handle_text(message: Message, state: FSMContext):
             except Exception as e:
                 try:
                     if any(text.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".gif", ".webp")):
-                        await message.answer_photo(text, caption="👉@yukla_tube_bot")
+                        await message.answer_photo(text, caption="👉@yukla\_tube\_bot")
                     else:
-                        await message.answer_video(text, caption="👉@yukla_tube_bot", supports_streaming=True)
+                        await message.answer_video(text, caption="👉@yukla\_tube\_bot", supports_streaming=True)
                     await status_msg.delete()
                 except Exception:
                     safe_msg = str(e).encode('ascii', 'ignore').decode()
@@ -564,7 +564,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         try:
             await callback.message.answer_audio(
                 cached_file_id,
-                caption="👉@yukla_tube_bot"
+                caption="👉@yukla\_tube\_bot"
             )
             await callback.answer("✅ Yuborildi!")
             return
@@ -631,7 +631,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
             sent_message = await callback.message.answer_audio(
                 audio_file,
                 title=title,
-                caption="👉@yukla_tube_bot"
+                caption="👉@yukla\_tube\_bot"
             )
 
         if sent_message.audio:
@@ -720,12 +720,12 @@ async def handle_download_callback(callback: CallbackQuery, state: FSMContext):
             await callback.message.answer_audio(
                 media_file,
                 title=title,
-                caption="👉@yukla_tube_bot"
+                caption="👉@yukla\_tube\_bot"
             )
         else:
             await callback.message.answer_video(
                 media_file,
-                caption="👉@yukla_tube_bot"
+                caption="👉@yukla\_tube\_bot"
             )
 
         await callback.message.answer(MESSAGES["success"])
