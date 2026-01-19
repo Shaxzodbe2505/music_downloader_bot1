@@ -101,64 +101,206 @@ async def _send_local_file(message: Message, file_path: str, title: str):
 
 async def download_youtube_shorts(message: Message, url: str, status_msg: Message):
     """
-    YouTube Shorts videolarini yuklash uchun yaxshilangan funksiya.
-    4 ta fallback usul bilan.
+    YouTube Shorts videolarini yuklash - 5 ta usul bilan.
     """
 
-    # ===== USUL 1: Social Media Video Downloader API (VIDEO) =====
+    # ===== USUL 1: Y2Mate API (ENG ISHONCHLI, BEPUL) =====
     try:
-        logger.info("🎬 Method 1: Social Media Video Downloader API")
+        logger.info("🎬 Method 1: Y2Mate API")
 
-        api_key = os.getenv("RAPIDAPI_KEY")
-        if not api_key:
-            raise Exception("RAPIDAPI_KEY topilmadi .env faylida")
+        # Video ID ni extract qilish
+        import re
+        video_id = None
 
-        api_url = "https://social-media-video-downloader.p.rapidapi.com/smvd/get/all"
+        shorts_match = re.search(r'/shorts/([a-zA-Z0-9_-]+)', url)
+        if shorts_match:
+            video_id = shorts_match.group(1)
+
+        if not video_id:
+            youtu_be_match = re.search(r'youtu\.be/([a-zA-Z0-9_-]+)', url)
+            if youtu_be_match:
+                video_id = youtu_be_match.group(1)
+
+        if not video_id:
+            watch_match = re.search(r'[?&]v=([a-zA-Z0-9_-]+)', url)
+            if watch_match:
+                video_id = watch_match.group(1)
+
+        if not video_id:
+            raise Exception("Video ID topilmadi")
+
+        logger.info(f"📹 Video ID: {video_id}")
+
+        # Y2Mate API chaqiruvi
+        api_url = "https://www.y2mate.com/mates/analyzeV2/ajax"
 
         headers = {
-            "x-rapidapi-key": api_key,
-            "x-rapidapi-host": "social-media-video-downloader.p.rapidapi.com"
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Accept': '*/*',
+            'Origin': 'https://www.y2mate.com',
+            'Referer': 'https://www.y2mate.com/',
         }
 
-        params = {"url": url}
+        data = {
+            'k_query': f'https://www.youtube.com/watch?v={video_id}',
+            'k_page': 'home',
+            'hl': 'en',
+            'q_auto': '0'
+        }
 
         loop = asyncio.get_event_loop()
 
-        logger.info(f"📡 Social Media API ga murojaat qilinmoqda...")
+        logger.info(f"📡 Y2Mate API ga murojaat qilinmoqda...")
 
+        # Step 1: Analyze video
         response = await loop.run_in_executor(
             None,
-            lambda: requests.get(api_url, headers=headers, params=params, timeout=30)
+            lambda: requests.post(api_url, headers=headers, data=data, timeout=30)
         )
 
-        logger.info(f"📥 API javob kodi: {response.status_code}")
+        logger.info(f"📥 Y2Mate API javob kodi: {response.status_code}")
 
         if response.status_code == 200:
-            data = response.json()
-            logger.info(f"✅ API javobi: {json.dumps(data, indent=2)}")
+            analyze_data = response.json()
+            logger.info(f"✅ Analyze successful")
 
-            if data.get("success") and data.get("links"):
-                links = data["links"]
-                title = data.get("title", "YouTube Shorts")
+            if analyze_data.get('status') == 'ok':
+                links = analyze_data.get('links', {})
+                title = analyze_data.get('title', 'YouTube Shorts')
 
-                # Eng yuqori sifatli video linkni topish
-                video_link = None
+                # 720p yoki eng yaxshi sifatni topish
+                download_key = None
 
-                for link in links:
-                    if link.get("render") == "video" or "video" in link.get("quality", "").lower():
-                        video_link = link.get("link")
-                        logger.info(f"✅ Video topildi: {link.get('quality', '')}")
-                        break
+                # Try 720p first
+                if 'mp4' in links and '720' in links['mp4']:
+                    download_key = links['mp4']['720']['k']
+                    logger.info("✅ 720p topildi")
+                # Then 480p
+                elif 'mp4' in links and '480' in links['mp4']:
+                    download_key = links['mp4']['480']['k']
+                    logger.info("✅ 480p topildi")
+                # Then 360p
+                elif 'mp4' in links and '360' in links['mp4']:
+                    download_key = links['mp4']['360']['k']
+                    logger.info("✅ 360p topildi")
+                # Any available
+                elif 'mp4' in links:
+                    for quality in links['mp4'].values():
+                        if isinstance(quality, dict) and 'k' in quality:
+                            download_key = quality['k']
+                            logger.info("✅ Available quality topildi")
+                            break
 
-                if not video_link and links:
-                    video_link = links[0].get("link")
+                if download_key:
+                    # Step 2: Get download link
+                    convert_url = "https://www.y2mate.com/mates/convertV2/index"
 
-                if video_link:
-                    logger.info(f"✅ Download URL topildi")
+                    convert_data = {
+                        'vid': video_id,
+                        'k': download_key
+                    }
+
+                    logger.info(f"📡 Download link olinyapti...")
+
+                    convert_response = await loop.run_in_executor(
+                        None,
+                        lambda: requests.post(convert_url, headers=headers, data=convert_data, timeout=30)
+                    )
+
+                    if convert_response.status_code == 200:
+                        convert_result = convert_response.json()
+
+                        if convert_result.get('status') == 'ok':
+                            download_url = convert_result.get('dlink')
+
+                            if download_url:
+                                logger.info(f"✅ Download URL topildi")
+
+                                # Telegram ga yuborish
+                                await message.answer_video(
+                                    download_url,
+                                    caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot",
+                                    supports_streaming=True,
+                                    read_timeout=120,
+                                    write_timeout=120,
+                                    connect_timeout=30
+                                )
+
+                                await status_msg.delete()
+                                logger.info("✅ YouTube Shorts muvaffaqiyatli yuborildi!")
+                                return True
+
+            raise Exception("Y2Mate download link topilmadi")
+
+        else:
+            raise Exception(f"Y2Mate API error: {response.status_code}")
+
+    except Exception as e1:
+        logger.warning(f"⚠️ Usul 1 (Y2Mate) ishlamadi: {e1}")
+
+        # ===== USUL 2: SnapSave API (Zaxira) =====
+        try:
+            logger.info("🎬 Method 2: SnapSave API")
+
+            # Video ID topish
+            import re
+            video_id = None
+
+            shorts_match = re.search(r'/shorts/([a-zA-Z0-9_-]+)', url)
+            if shorts_match:
+                video_id = shorts_match.group(1)
+
+            if not video_id:
+                raise Exception("Video ID topilmadi")
+
+            api_url = "https://snapsave.app/action.php"
+
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Accept': '*/*',
+                'Origin': 'https://snapsave.app',
+                'Referer': 'https://snapsave.app/',
+            }
+
+            data = {
+                'url': f'https://www.youtube.com/watch?v={video_id}'
+            }
+
+            loop = asyncio.get_event_loop()
+
+            logger.info(f"📡 SnapSave API ga murojaat qilinmoqda...")
+
+            response = await loop.run_in_executor(
+                None,
+                lambda: requests.post(api_url, headers=headers, data=data, timeout=30)
+            )
+
+            logger.info(f"📥 SnapSave API javob kodi: {response.status_code}")
+
+            if response.status_code == 200:
+                # Parse HTML response for download links
+                html = response.text
+
+                # Extract download link using regex
+                download_match = re.search(r'href="([^"]+)"[^>]*>720p', html, re.IGNORECASE)
+                if not download_match:
+                    download_match = re.search(r'href="([^"]+)"[^>]*>480p', html, re.IGNORECASE)
+                if not download_match:
+                    download_match = re.search(r'href="([^"]+)"[^>]*>360p', html, re.IGNORECASE)
+
+                if download_match:
+                    download_url = download_match.group(1)
+
+                    if download_url.startswith('//'):
+                        download_url = 'https:' + download_url
+
+                    logger.info(f"✅ SnapSave download URL topildi")
 
                     await message.answer_video(
-                        video_link,
-                        caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot",
+                        download_url,
+                        caption="🎬 YouTube Shorts\n\n👉@yukla_tube_bot",
                         supports_streaming=True,
                         read_timeout=120,
                         write_timeout=120,
@@ -166,135 +308,85 @@ async def download_youtube_shorts(message: Message, url: str, status_msg: Messag
                     )
 
                     await status_msg.delete()
-                    logger.info("✅ YouTube Shorts muvaffaqiyatli yuborildi!")
+                    logger.info("✅ YouTube Shorts (SnapSave) yuborildi!")
                     return True
 
-            raise Exception("Video link topilmadi")
-
-        else:
-            logger.error(f"❌ API xatosi: {response.status_code}")
-            raise Exception(f"API error: {response.status_code}")
-
-    except Exception as e1:
-        logger.warning(f"⚠️ Usul 1 (Social Media API) ishlamadi: {e1}")
-
-        # ===== USUL 2: Cobalt.tools API (BEPUL, API KEY KERAK EMAS!) =====
-        try:
-            logger.info("🎬 Method 2: Cobalt.tools API (bepul)")
-
-            api_url = "https://api.cobalt.tools/api/json"
-
-            headers = {
-                "Accept": "application/json",
-                "Content-Type": "application/json"
-            }
-
-            payload = {
-                "url": url,
-                "vCodec": "h264",
-                "vQuality": "720",
-                "isAudioOnly": False
-            }
-
-            loop = asyncio.get_event_loop()
-
-            logger.info(f"📡 Cobalt API ga murojaat qilinmoqda...")
-            response = await loop.run_in_executor(
-                None,
-                lambda: requests.post(api_url, json=payload, headers=headers, timeout=30)
-            )
-
-            logger.info(f"📥 Cobalt API javob kodi: {response.status_code}")
-
-            if response.status_code == 200:
-                data = response.json()
-                logger.info(f"✅ Cobalt API javobi: {json.dumps(data, indent=2)}")
-
-                if data.get("status") == "redirect":
-                    download_url = data.get("url")
-
-                    if download_url:
-                        await message.answer_video(
-                            download_url,
-                            caption="🎬 YouTube Shorts\n\n👉@yukla_tube_bot",
-                            supports_streaming=True,
-                            read_timeout=120,
-                            write_timeout=120,
-                            connect_timeout=30
-                        )
-
-                        await status_msg.delete()
-                        logger.info("✅ YouTube Shorts (Cobalt) yuborildi!")
-                        return True
-
-            raise Exception("Cobalt API ishlamadi")
+            raise Exception("SnapSave ishlamadi")
 
         except Exception as e2:
-            logger.warning(f"⚠️ Usul 2 (Cobalt) ishlamadi: {e2}")
+            logger.warning(f"⚠️ Usul 2 (SnapSave) ishlamadi: {e2}")
 
-            # ===== USUL 3: yt-dlp (Multi-Cookie) =====
+            # ===== USUL 3: Social Media Downloader API =====
             try:
-                logger.info("🎬 Method 3: yt-dlp with cookies")
+                logger.info("🎬 Method 3: Social Media Video Downloader API")
 
-                from bot.config.settings import settings
-                yt_multi = YouTubeMultiCookieDownloader()
+                api_key = os.getenv("RAPIDAPI_KEY")
+                if not api_key:
+                    raise Exception("RAPIDAPI_KEY yo'q")
 
-                result = await yt_multi.download(
-                    url,
-                    mode="video",
-                    downloads_path=settings.DOWNLOADS_PATH
+                api_url = "https://social-media-video-downloader.p.rapidapi.com/smvd/get/all"
+
+                headers = {
+                    "x-rapidapi-key": api_key,
+                    "x-rapidapi-host": "social-media-video-downloader.p.rapidapi.com"
+                }
+
+                params = {"url": url}
+
+                loop = asyncio.get_event_loop()
+
+                response = await loop.run_in_executor(
+                    None,
+                    lambda: requests.get(api_url, headers=headers, params=params, timeout=30)
                 )
 
-                if result and result.get("file_path"):
-                    file_path = result["file_path"]
-                    title = result.get("title", "YouTube Shorts")
+                if response.status_code == 200:
+                    data = response.json()
 
-                    media_file = FSInputFile(file_path)
-                    await message.answer_video(
-                        media_file,
-                        caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot"
-                    )
+                    if data.get("success") and data.get("links"):
+                        links = data["links"]
+                        title = data.get("title", "YouTube Shorts")
 
-                    await status_msg.delete()
-                    cleanup_file(file_path)
+                        video_link = None
 
-                    logger.info("✅ YouTube Shorts (yt-dlp) yuborildi!")
-                    return True
-                else:
-                    raise Exception("yt-dlp natija bermadi")
+                        for link in links:
+                            if link.get("render") == "video":
+                                video_link = link.get("link")
+                                break
+
+                        if not video_link and links:
+                            video_link = links[0].get("link")
+
+                        if video_link:
+                            await message.answer_video(
+                                video_link,
+                                caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot",
+                                supports_streaming=True,
+                                read_timeout=120,
+                                write_timeout=120,
+                                connect_timeout=30
+                            )
+
+                            await status_msg.delete()
+                            return True
+
+                raise Exception("RapidAPI ishlamadi")
 
             except Exception as e3:
-                logger.warning(f"⚠️ Usul 3 ishlamadi: {e3}")
+                logger.warning(f"⚠️ Usul 3 (RapidAPI) ishlamadi: {e3}")
 
-                # ===== USUL 4: Standart yt-dlp =====
+                # ===== USUL 4: yt-dlp with fresh cookies =====
                 try:
-                    logger.info("🎬 Method 4: Standard yt-dlp")
+                    logger.info("🎬 Method 4: yt-dlp with cookies")
 
                     from bot.config.settings import settings
+                    yt_multi = YouTubeMultiCookieDownloader()
 
-                    ydl_opts = {
-                        'format': 'best[height<=720]',
-                        'quiet': False,
-                        'no_warnings': False,
-                        'outtmpl': f'{settings.DOWNLOADS_PATH}/%(id)s.%(ext)s',
-                        'cookiefile': 'cookies.txt',
-                        'nocheckcertificate': True,
-                        'http_headers': {
-                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                        },
-                    }
-
-                    loop = asyncio.get_event_loop()
-
-                    def download_sync():
-                        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                            info = ydl.extract_info(url, download=True)
-                            return {
-                                'file_path': ydl.prepare_filename(info),
-                                'title': info.get('title', 'YouTube Shorts')
-                            }
-
-                    result = await loop.run_in_executor(None, download_sync)
+                    result = await yt_multi.download(
+                        url,
+                        mode="video",
+                        downloads_path=settings.DOWNLOADS_PATH
+                    )
 
                     if result and result.get("file_path"):
                         file_path = result["file_path"]
@@ -309,19 +401,19 @@ async def download_youtube_shorts(message: Message, url: str, status_msg: Messag
                         await status_msg.delete()
                         cleanup_file(file_path)
 
-                        logger.info("✅ YouTube Shorts (standard yt-dlp) yuborildi!")
+                        logger.info("✅ YouTube Shorts (yt-dlp) yuborildi!")
                         return True
                     else:
-                        raise Exception("Standard yt-dlp ishlamadi")
+                        raise Exception("yt-dlp natija bermadi")
 
                 except Exception as e4:
                     logger.error(f"❌ Barcha usullar ishlamadi!")
-                    logger.error(f"Usul 1 (Social Media API): {e1}")
-                    logger.error(f"Usul 2 (Cobalt): {e2}")
-                    logger.error(f"Usul 3 (yt-dlp cookies): {e3}")
-                    logger.error(f"Usul 4 (yt-dlp standard): {e4}")
+                    logger.error(f"Usul 1 (Y2Mate): {e1}")
+                    logger.error(f"Usul 2 (SnapSave): {e2}")
+                    logger.error(f"Usul 3 (RapidAPI): {e3}")
+                    logger.error(f"Usul 4 (yt-dlp): {e4}")
 
-                    error_text = f"YouTube Shorts yuklab bo'lmadi.\n\n1. RapidAPI: {str(e1)[:40]}\n2. Cobalt: {str(e2)[:40]}\n3. yt-dlp (cookies): {str(e3)[:40]}\n4. yt-dlp (standard): {str(e4)[:40]}"
+                    error_text = f"YouTube Shorts yuklab bo'lmadi.\n\n1. Y2Mate: {str(e1)[:35]}\n2. SnapSave: {str(e2)[:35]}\n3. RapidAPI: {str(e3)[:35]}\n4. yt-dlp: {str(e4)[:35]}"
 
                     await status_msg.edit_text(
                         error_text[:500],
