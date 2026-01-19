@@ -264,6 +264,25 @@ async def handle_text(message: Message, state: FSMContext):
 
                 loop = asyncio.get_event_loop()
 
+                response = await loop.run_in_executor(
+                    None,
+                    lambda: requests.get(api_url, headers=headers, params=params, timeout=30)
+                )
+
+                if response.status_code == 200:
+                    data = response.json()
+                    download_url = data.get("link")  # ❗ "dlink" emas, "link"
+                    title = data.get("title", "YouTube Shorts")
+
+                    if download_url:
+                        await message.answer_video(
+                            download_url,
+                            caption=f"🎬 {title}\n\n👉@yukla_tube_bot",
+                            supports_streaming=True
+                        )
+                        await status_msg.delete()
+                        return True
+
                 # Call API
                 logger.info(f"📡 Calling RapidAPI...")
                 response = await loop.run_in_executor(
