@@ -102,58 +102,35 @@ async def _send_local_file(message: Message, file_path: str, title: str):
 async def download_youtube_shorts(message: Message, url: str, status_msg: Message):
     """
     YouTube Shorts videolarini yuklash uchun yaxshilangan funksiya.
-    3 ta fallback usul bilan.
+    Social Media Video Downloader API + 2 ta fallback usul.
     """
 
     try:
-        # ===== USUL 1: RapidAPI YouTube MP3/MP4 Downloader =====
-        logger.info("🎬 Method 1: RapidAPI YouTube Downloader")
+        # ===== USUL 1: Social Media Video Downloader API (VIDEO) =====
+        logger.info("🎬 Method 1: Social Media Video Downloader API")
 
-        api_key = os.getenv("RAPIDAPI_YOUTUBE_KEY") or os.getenv("RAPIDAPI_KEY")
+        api_key = os.getenv("RAPIDAPI_KEY")
         if not api_key:
-            raise Exception("RAPIDAPI_YOUTUBE_KEY topilmadi .env faylida")
-
-        # Video ID ni extract qilish
-        import re
-        video_id = None
-
-        # /shorts/VIDEO_ID formatidan ID ni olish
-        shorts_match = re.search(r'/shorts/([a-zA-Z0-9_-]+)', url)
-        if shorts_match:
-            video_id = shorts_match.group(1)
-
-        # youtu.be/VIDEO_ID formatidan
-        if not video_id:
-            youtu_be_match = re.search(r'youtu\.be/([a-zA-Z0-9_-]+)', url)
-            if youtu_be_match:
-                video_id = youtu_be_match.group(1)
-
-        # watch?v=VIDEO_ID formatidan
-        if not video_id:
-            watch_match = re.search(r'[?&]v=([a-zA-Z0-9_-]+)', url)
-            if watch_match:
-                video_id = watch_match.group(1)
-
-        if not video_id:
-            raise Exception("Video ID topilmadi URL dan")
-
-        logger.info(f"📹 Video ID: {video_id}")
+            raise Exception("RAPIDAPI_KEY topilmadi .env faylida")
 
         # API chaqiruvi
-        api_url = "https://youtube-mp36.p.rapidapi.com/dl"
+        api_url = "https://social-media-video-downloader.p.rapidapi.com/smvd/get/all"
 
         headers = {
             "x-rapidapi-key": api_key,
-            "x-rapidapi-host": "youtube-mp36.p.rapidapi.com"
+            "x-rapidapi-host": "social-media-video-downloader.p.rapidapi.com"
         }
 
         params = {
-            "id": video_id  # ❗ "url" emas, "id" ishlatiladi
+            "url": url,  # To'liq URL yuboramiz
+            "filename": "video"  # Optional
         }
 
         loop = asyncio.get_event_loop()
 
-        logger.info(f"📡 API ga murojaat qilinmoqda...")
+        logger.info(f"📡 Social Media API ga murojaat qilinmoqda...")
+        logger.info(f"📹 URL: {url}")
+
         response = await loop.run_in_executor(
             None,
             lambda: requests.get(api_url, headers=headers, params=params, timeout=30)
@@ -165,49 +142,60 @@ async def download_youtube_shorts(message: Message, url: str, status_msg: Messag
             data = response.json()
             logger.info(f"✅ API javobi: {json.dumps(data, indent=2)}")
 
-            # Download URL ni topish (turli API responselar uchun)
-            download_url = None
-            title = "YouTube Shorts"
+            # Response strukturasi:
+            # {
+            #   "success": true,
+            #   "title": "Video title",
+            #   "picture": "...",
+            #   "links": [
+            #     {"link": "https://...", "quality": "720p", "render": "video"},
+            #     {"link": "https://...", "quality": "360p", "render": "video"}
+            #   ]
+            # }
 
-            # Variant 1: dlink
-            if "dlink" in data:
-                download_url = data["dlink"]
-                title = data.get("title", title)
+            if data.get("success") and data.get("links"):
+                links = data["links"]
+                title = data.get("title", "YouTube Shorts")
 
-            # Variant 2: link
-            elif "link" in data:
-                download_url = data["link"]
-                title = data.get("title", title)
+                # Eng yuqori sifatli video linkni topish
+                video_link = None
 
-            # Variant 3: download_url
-            elif "download_url" in data:
-                download_url = data["download_url"]
-                title = data.get("title", title)
+                # 720p yoki eng yuqori sifatni qidirish
+                for link in links:
+                    if link.get("render") == "video" or "video" in link.get("quality", "").lower():
+                        video_link = link.get("link")
+                        quality = link.get("quality", "")
+                        logger.info(f"✅ Video topildi: {quality}")
+                        break
 
-            # Variant 4: video ichida
-            elif "video" in data and isinstance(data["video"], dict):
-                download_url = data["video"].get("link") or data["video"].get("url")
-                title = data.get("title", title)
+                # Agar topilmasa, birinchi linkni olish
+                if not video_link and links:
+                    video_link = links[0].get("link")
+                    logger.info(f"✅ Birinchi link ishlatilmoqda")
 
-            if download_url:
-                logger.info(f"✅ Download URL topildi: {download_url[:100]}")
+                if video_link:
+                    logger.info(f"✅ Download URL topildi: {video_link[:100]}")
 
-                # Telegram ga yuborish
-                await message.answer_video(
-                    download_url,
-                    caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot",
-                    supports_streaming=True,
-                    read_timeout=120,
-                    write_timeout=120,
-                    connect_timeout=30
-                )
+                    # Telegram ga yuborish
+                    await message.answer_video(
+                        video_link,
+                        caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot",
+                        supports_streaming=True,
+                        read_timeout=120,
+                        write_timeout=120,
+                        connect_timeout=30
+                    )
 
-                await status_msg.delete()
-                logger.info("✅ YouTube Shorts muvaffaqiyatli yuborildi!")
-                return True
+                    await status_msg.delete()
+                    logger.info("✅ YouTube Shorts muvaffaqiyatli yuborildi!")
+                    return True
+                else:
+                    logger.warning("⚠️ Video link topilmadi API javobida")
+                    raise Exception("Video link topilmadi")
             else:
-                logger.warning("⚠️ Download URL topilmadi API javobida")
-                raise Exception("Download URL topilmadi")
+                logger.warning("⚠️ API muvaffaqiyatsiz yoki linklar yo'q")
+                logger.warning(f"Response: {data}")
+                raise Exception("API muvaffaqiyatsiz")
 
         else:
             logger.error(f"❌ API xatosi: {response.status_code}")
@@ -215,7 +203,7 @@ async def download_youtube_shorts(message: Message, url: str, status_msg: Messag
             raise Exception(f"API error: {response.status_code}")
 
     except Exception as e1:
-        logger.warning(f"⚠️ Usul 1 ishlamadi: {e1}")
+        logger.warning(f"⚠️ Usul 1 (Social Media API) ishlamadi: {e1}")
 
         # ===== USUL 2: yt-dlp (Multi-Cookie) =====
         try:
@@ -266,6 +254,14 @@ async def download_youtube_shorts(message: Message, url: str, status_msg: Messag
                     'no_warnings': False,
                     'extract_flat': False,
                     'outtmpl': f'{settings.DOWNLOADS_PATH}/%(id)s.%(ext)s',
+                    # Cookie va headers qo'shish
+                    'cookiefile': 'cookies.txt',  # Agar cookies.txt fayl mavjud bo'lsa
+                    'nocheckcertificate': True,
+                    'http_headers': {
+                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                        'Accept-Language': 'en-us,en;q=0.5',
+                    },
                 }
 
                 loop = asyncio.get_event_loop()
@@ -300,12 +296,12 @@ async def download_youtube_shorts(message: Message, url: str, status_msg: Messag
 
             except Exception as e3:
                 logger.error(f"❌ Barcha usullar ishlamadi!")
-                logger.error(f"Usul 1: {e1}")
-                logger.error(f"Usul 2: {e2}")
-                logger.error(f"Usul 3: {e3}")
+                logger.error(f"Usul 1 (Social Media API): {e1}")
+                logger.error(f"Usul 2 (yt-dlp cookies): {e2}")
+                logger.error(f"Usul 3 (yt-dlp standard): {e3}")
 
                 # Xato xabarini yuborish
-                error_text = f"YouTube Shorts yuklab bo'lmadi.\n\nTekshirilgan 3 ta usul:\n1. RapidAPI: {str(e1)[:50]}\n2. yt-dlp (cookies): {str(e2)[:50]}\n3. yt-dlp (standard): {str(e3)[:50]}"
+                error_text = f"YouTube Shorts yuklab bo'lmadi.\n\nTekshirilgan 3 ta usul:\n1. Social Media API: {str(e1)[:50]}\n2. yt-dlp (cookies): {str(e2)[:50]}\n3. yt-dlp (standard): {str(e3)[:50]}"
 
                 await status_msg.edit_text(
                     error_text[:500],
