@@ -140,16 +140,15 @@ async def download_youtube_shorts(message: Message, url: str, status_msg: Messag
         logger.info(f"📹 Video ID: {video_id}")
 
         # API chaqiruvi
-        api_url = "https://youtube-mp3-downloader2.p.rapidapi.com/ytmp3/ytmp3/custom/"
+        api_url = "https://youtube-mp36.p.rapidapi.com/dl"
 
         headers = {
             "x-rapidapi-key": api_key,
-            "x-rapidapi-host": "youtube-mp3-downloader2.p.rapidapi.com"
+            "x-rapidapi-host": "youtube-mp36.p.rapidapi.com"
         }
 
         params = {
-            "url": f"https://www.youtube.com/watch?v={video_id}",
-            "quality": "720"  # 720p sifat
+            "id": video_id  # ❗ "url" emas, "id" ishlatiladi
         }
 
         loop = asyncio.get_event_loop()
