@@ -84,17 +84,17 @@ async def _send_local_file(message: Message, file_path: str, title: str):
         await message.answer_audio(
             media_file,
             title=title,
-            caption="👉@yukla\_tube\_bot"
+            caption="👉@yukla_tube_bot"
         )
     elif ext in image_exts:
         await message.answer_photo(
             media_file,
-            caption="👉@yukla\_tube\_bot"
+            caption="👉@yukla_tube_bot"
         )
     else:
         await message.answer_video(
             media_file,
-            caption="👉@yukla\_tube\_bot"
+            caption="👉@yukla_tube_bot"
         )
 
 
@@ -181,7 +181,7 @@ async def handle_text(message: Message, state: FSMContext):
                     buffer = BufferedInputFile(content, filename=filename)
                     await message.answer_photo(
                         buffer,
-                        caption="👉@yukla\_tube\_bot"
+                        caption="👉@yukla_tube_bot"
                     )
                 else:
                     filename = f"{title[:50]}.mp4"
@@ -195,7 +195,7 @@ async def handle_text(message: Message, state: FSMContext):
                         try:
                             await message.answer_video(
                                 buffer,
-                                caption="👉@yukla\_tube\_bot",
+                                caption="👉@yukla_tube_bot",
                                 supports_streaming=True,
                                 read_timeout=120,
                                 write_timeout=120,
@@ -228,23 +228,28 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (Cobalt API)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (Cobalt API - bepul va ishonchli!)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
             try:
                 logger.info("📹 YouTube Shorts detected - using Cobalt API")
 
+                # 🌐 Cobalt API - Open source, free, Telegram-friendly
+                # Official: https://github.com/imputnet/cobalt
+                # Public instance: https://api.cobalt.tools
+
                 cobalt_url = "https://api.cobalt.tools/api/json"
 
                 payload = {
                     "url": text,
-                    "videoQuality": "720"
+                    "videoQuality": "720"  # 720p (optimal for Telegram)
                 }
 
                 loop = asyncio.get_event_loop()
 
-                logger.info(f"📡 Calling Cobalt API: {text}")
+                # Call Cobalt API
+                logger.info(f"📡 Calling Cobalt API with URL: {text}")
                 response = await loop.run_in_executor(
                     None,
                     lambda: requests.post(
@@ -259,24 +264,32 @@ async def handle_text(message: Message, state: FSMContext):
                 )
 
                 if response.status_code != 200:
-                    logger.error(f"Cobalt error: {response.status_code} - {response.text}")
-                    raise Exception(f"Cobalt error: {response.status_code}")
+                    logger.error(f"Cobalt API error: {response.status_code} - {response.text}")
+                    raise Exception(f"Cobalt API error: {response.status_code}")
 
                 data = response.json()
-                logger.info(f"✅ Cobalt response: {data}")
+                logger.info(f"✅ Cobalt API response: {data}")
 
+                # Parse Cobalt response
                 status = data.get("status")
 
                 if status == "error" or status == "rate-limit":
                     error_text = data.get("text", "Unknown error")
-                    raise Exception(f"Cobalt: {error_text}")
+                    raise Exception(f"Cobalt error: {error_text}")
 
+                # Get video URL from Cobalt
                 download_url = data.get("url")
 
                 if not download_url:
-                    raise Exception("Video URL topilmadi")
+                    raise Exception("Video URL topilmadi Cobalt javobida")
 
-                logger.info(f"✅ URL: {download_url[:100]}")
+                logger.info(f"✅ Got Cobalt download URL: {download_url[:100]}")
+
+                # Get title (Cobalt doesn't provide title, use generic)
+                title = "YouTube Shorts"
+
+                # 📤 Send URL directly to Telegram (Cobalt URLs work perfectly!)
+                logger.info(f"📤 Sending video to Telegram...")
 
                 await message.answer_video(
                     download_url,
@@ -288,10 +301,10 @@ async def handle_text(message: Message, state: FSMContext):
                 )
 
                 await status_msg.delete()
-                logger.info("✅ YouTube Shorts sent!")
+                logger.info("✅ YouTube Shorts sent successfully via Cobalt API")
 
             except Exception as e:
-                logger.error(f"YouTube Shorts error: {e}")
+                logger.error(f"YouTube Shorts download error: {e}")
                 import traceback
                 logger.error(f"Traceback: {traceback.format_exc()}")
 
@@ -328,7 +341,7 @@ async def handle_text(message: Message, state: FSMContext):
                             await message.answer_audio(
                                 result["direct_url"],
                                 title=result.get("title", "YouTube Audio"),
-                                caption="👉@yukla\_tube\_bot",
+                                caption="👉@yukla_tube_bot",
                                 read_timeout=90,
                                 write_timeout=90,
                                 connect_timeout=30
@@ -400,9 +413,9 @@ async def handle_text(message: Message, state: FSMContext):
                         break
                     try:
                         if item.kind == "image":
-                            await message.answer_photo(item.url, caption="👉@yukla\_tube\_bot")
+                            await message.answer_photo(item.url, caption="👉@yukla_tube_bot")
                         elif item.kind == "video":
-                            await message.answer_video(item.url, caption="👉@yukla\_tube\_bot", supports_streaming=True)
+                            await message.answer_video(item.url, caption="👉@yukla_tube_bot", supports_streaming=True)
                         else:
                             continue
                         sent += 1
@@ -414,9 +427,9 @@ async def handle_text(message: Message, state: FSMContext):
                             filename = "image.jpg" if item.kind == "image" else "video.mp4"
                             buf = BufferedInputFile(data, filename=filename)
                             if item.kind == "image":
-                                await message.answer_photo(buf, caption="👉@yukla\_tube\_bot")
+                                await message.answer_photo(buf, caption="👉@yukla_tube_bot")
                             else:
-                                await message.answer_video(buf, caption="👉@yukla\_tube\_bot", supports_streaming=True)
+                                await message.answer_video(buf, caption="👉@yukla_tube_bot", supports_streaming=True)
                             sent += 1
                         except Exception as ex:
                             logger.warning(f"Failed to send media fallback: {ex}")
@@ -454,9 +467,9 @@ async def handle_text(message: Message, state: FSMContext):
             except Exception as e:
                 try:
                     if any(text.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".gif", ".webp")):
-                        await message.answer_photo(text, caption="👉@yukla\_tube\_bot")
+                        await message.answer_photo(text, caption="👉@yukla_tube_bot")
                     else:
-                        await message.answer_video(text, caption="👉@yukla\_tube\_bot", supports_streaming=True)
+                        await message.answer_video(text, caption="👉@yukla_tube_bot", supports_streaming=True)
                     await status_msg.delete()
                 except Exception:
                     safe_msg = str(e).encode('ascii', 'ignore').decode()
@@ -529,7 +542,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         try:
             await callback.message.answer_audio(
                 cached_file_id,
-                caption="👉@yukla\_tube\_bot"
+                caption="👉@yukla_tube_bot"
             )
             await callback.answer("✅ Yuborildi!")
             return
@@ -596,7 +609,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
             sent_message = await callback.message.answer_audio(
                 audio_file,
                 title=title,
-                caption="👉@yukla\_tube\_bot"
+                caption="👉@yukla_tube_bot"
             )
 
         if sent_message.audio:
@@ -685,12 +698,12 @@ async def handle_download_callback(callback: CallbackQuery, state: FSMContext):
             await callback.message.answer_audio(
                 media_file,
                 title=title,
-                caption="👉@yukla\_tube\_bot"
+                caption="👉@yukla_tube_bot"
             )
         else:
             await callback.message.answer_video(
                 media_file,
-                caption="👉@yukla\_tube\_bot"
+                caption="👉@yukla_tube_bot"
             )
 
         await callback.message.answer(MESSAGES["success"])
