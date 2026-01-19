@@ -5,6 +5,7 @@ import io
 import asyncio
 import requests
 import yt_dlp
+import json
 from pathlib import Path
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, FSInputFile, BufferedInputFile
@@ -96,6 +97,223 @@ async def _send_local_file(message: Message, file_path: str, title: str):
             media_file,
             caption="👉@yukla_tube_bot"
         )
+
+
+async def download_youtube_shorts(message: Message, url: str, status_msg: Message):
+    """
+    YouTube Shorts videolarini yuklash uchun yaxshilangan funksiya.
+    3 ta fallback usul bilan.
+    """
+
+    try:
+        # ===== USUL 1: RapidAPI YouTube MP3/MP4 Downloader =====
+        logger.info("🎬 Method 1: RapidAPI YouTube Downloader")
+
+        api_key = os.getenv("RAPIDAPI_YOUTUBE_KEY") or os.getenv("RAPIDAPI_KEY")
+        if not api_key:
+            raise Exception("RAPIDAPI_YOUTUBE_KEY topilmadi .env faylida")
+
+        # Video ID ni extract qilish
+        import re
+        video_id = None
+
+        # /shorts/VIDEO_ID formatidan ID ni olish
+        shorts_match = re.search(r'/shorts/([a-zA-Z0-9_-]+)', url)
+        if shorts_match:
+            video_id = shorts_match.group(1)
+
+        # youtu.be/VIDEO_ID formatidan
+        if not video_id:
+            youtu_be_match = re.search(r'youtu\.be/([a-zA-Z0-9_-]+)', url)
+            if youtu_be_match:
+                video_id = youtu_be_match.group(1)
+
+        # watch?v=VIDEO_ID formatidan
+        if not video_id:
+            watch_match = re.search(r'[?&]v=([a-zA-Z0-9_-]+)', url)
+            if watch_match:
+                video_id = watch_match.group(1)
+
+        if not video_id:
+            raise Exception("Video ID topilmadi URL dan")
+
+        logger.info(f"📹 Video ID: {video_id}")
+
+        # API chaqiruvi
+        api_url = "https://youtube-mp3-downloader2.p.rapidapi.com/ytmp3/ytmp3/custom/"
+
+        headers = {
+            "x-rapidapi-key": api_key,
+            "x-rapidapi-host": "youtube-mp3-downloader2.p.rapidapi.com"
+        }
+
+        params = {
+            "url": f"https://www.youtube.com/watch?v={video_id}",
+            "quality": "720"  # 720p sifat
+        }
+
+        loop = asyncio.get_event_loop()
+
+        logger.info(f"📡 API ga murojaat qilinmoqda...")
+        response = await loop.run_in_executor(
+            None,
+            lambda: requests.get(api_url, headers=headers, params=params, timeout=30)
+        )
+
+        logger.info(f"📥 API javob kodi: {response.status_code}")
+
+        if response.status_code == 200:
+            data = response.json()
+            logger.info(f"✅ API javobi: {json.dumps(data, indent=2)}")
+
+            # Download URL ni topish (turli API responselar uchun)
+            download_url = None
+            title = "YouTube Shorts"
+
+            # Variant 1: dlink
+            if "dlink" in data:
+                download_url = data["dlink"]
+                title = data.get("title", title)
+
+            # Variant 2: link
+            elif "link" in data:
+                download_url = data["link"]
+                title = data.get("title", title)
+
+            # Variant 3: download_url
+            elif "download_url" in data:
+                download_url = data["download_url"]
+                title = data.get("title", title)
+
+            # Variant 4: video ichida
+            elif "video" in data and isinstance(data["video"], dict):
+                download_url = data["video"].get("link") or data["video"].get("url")
+                title = data.get("title", title)
+
+            if download_url:
+                logger.info(f"✅ Download URL topildi: {download_url[:100]}")
+
+                # Telegram ga yuborish
+                await message.answer_video(
+                    download_url,
+                    caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot",
+                    supports_streaming=True,
+                    read_timeout=120,
+                    write_timeout=120,
+                    connect_timeout=30
+                )
+
+                await status_msg.delete()
+                logger.info("✅ YouTube Shorts muvaffaqiyatli yuborildi!")
+                return True
+            else:
+                logger.warning("⚠️ Download URL topilmadi API javobida")
+                raise Exception("Download URL topilmadi")
+
+        else:
+            logger.error(f"❌ API xatosi: {response.status_code}")
+            logger.error(f"Javob: {response.text[:500]}")
+            raise Exception(f"API error: {response.status_code}")
+
+    except Exception as e1:
+        logger.warning(f"⚠️ Usul 1 ishlamadi: {e1}")
+
+        # ===== USUL 2: yt-dlp (Multi-Cookie) =====
+        try:
+            logger.info("🎬 Method 2: yt-dlp with cookies")
+
+            from bot.config.settings import settings
+            yt_multi = YouTubeMultiCookieDownloader()
+
+            result = await yt_multi.download(
+                url,
+                mode="video",
+                downloads_path=settings.DOWNLOADS_PATH
+            )
+
+            if result and result.get("file_path"):
+                file_path = result["file_path"]
+                title = result.get("title", "YouTube Shorts")
+
+                # Faylni yuborish
+                media_file = FSInputFile(file_path)
+                await message.answer_video(
+                    media_file,
+                    caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot"
+                )
+
+                await status_msg.delete()
+
+                # Faylni o'chirish
+                cleanup_file(file_path)
+
+                logger.info("✅ YouTube Shorts (yt-dlp) yuborildi!")
+                return True
+            else:
+                raise Exception("yt-dlp natija bermadi")
+
+        except Exception as e2:
+            logger.warning(f"⚠️ Usul 2 ishlamadi: {e2}")
+
+            # ===== USUL 3: Standart yt-dlp (cookiesiz) =====
+            try:
+                logger.info("🎬 Method 3: Standard yt-dlp (no cookies)")
+
+                from bot.config.settings import settings
+
+                ydl_opts = {
+                    'format': 'best[height<=720]',
+                    'quiet': False,
+                    'no_warnings': False,
+                    'extract_flat': False,
+                    'outtmpl': f'{settings.DOWNLOADS_PATH}/%(id)s.%(ext)s',
+                }
+
+                loop = asyncio.get_event_loop()
+
+                def download_sync():
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        info = ydl.extract_info(url, download=True)
+                        return {
+                            'file_path': ydl.prepare_filename(info),
+                            'title': info.get('title', 'YouTube Shorts')
+                        }
+
+                result = await loop.run_in_executor(None, download_sync)
+
+                if result and result.get("file_path"):
+                    file_path = result["file_path"]
+                    title = result.get("title", "YouTube Shorts")
+
+                    media_file = FSInputFile(file_path)
+                    await message.answer_video(
+                        media_file,
+                        caption=f"🎬 {title[:100]}\n\n👉@yukla_tube_bot"
+                    )
+
+                    await status_msg.delete()
+                    cleanup_file(file_path)
+
+                    logger.info("✅ YouTube Shorts (standard yt-dlp) yuborildi!")
+                    return True
+                else:
+                    raise Exception("Standard yt-dlp ishlamadi")
+
+            except Exception as e3:
+                logger.error(f"❌ Barcha usullar ishlamadi!")
+                logger.error(f"Usul 1: {e1}")
+                logger.error(f"Usul 2: {e2}")
+                logger.error(f"Usul 3: {e3}")
+
+                # Xato xabarini yuborish
+                error_text = f"YouTube Shorts yuklab bo'lmadi.\n\nTekshirilgan 3 ta usul:\n1. RapidAPI: {str(e1)[:50]}\n2. yt-dlp (cookies): {str(e2)[:50]}\n3. yt-dlp (standard): {str(e3)[:50]}"
+
+                await status_msg.edit_text(
+                    error_text[:500],
+                    parse_mode=None
+                )
+
+                return False
 
 
 @router.message(F.text)
@@ -219,7 +437,8 @@ async def handle_text(message: Message, state: FSMContext):
 
             except Exception as e:
                 logger.error(f"Social media download error: {e}")
-                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`', '\\`')
+                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`',
+                                                                                                              '\\`')
                 try:
                     await status_msg.edit_text(
                         f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
@@ -228,94 +447,14 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (Cobalt API - bepul va ishonchli!)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (3 fallback usul)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
-            try:
-                logger.info("📹 YouTube Shorts detected - using Cobalt API")
+            success = await download_youtube_shorts(message, text, status_msg)
 
-                # 🌐 Cobalt API - Open source, free, Telegram-friendly
-                # Official: https://github.com/imputnet/cobalt
-                # Public instance: https://api.cobalt.tools
-
-                cobalt_url = "https://api.cobalt.tools/api/json"
-
-                payload = {
-                    "url": text,
-                    "videoQuality": "720"  # 720p (optimal for Telegram)
-                }
-
-                loop = asyncio.get_event_loop()
-
-                # Call Cobalt API
-                logger.info(f"📡 Calling Cobalt API with URL: {text}")
-                response = await loop.run_in_executor(
-                    None,
-                    lambda: requests.post(
-                        cobalt_url,
-                        json=payload,
-                        headers={
-                            "Accept": "application/json",
-                            "Content-Type": "application/json"
-                        },
-                        timeout=30
-                    )
-                )
-
-                if response.status_code != 200:
-                    logger.error(f"Cobalt API error: {response.status_code} - {response.text}")
-                    raise Exception(f"Cobalt API error: {response.status_code}")
-
-                data = response.json()
-                logger.info(f"✅ Cobalt API response: {data}")
-
-                # Parse Cobalt response
-                status = data.get("status")
-
-                if status == "error" or status == "rate-limit":
-                    error_text = data.get("text", "Unknown error")
-                    raise Exception(f"Cobalt error: {error_text}")
-
-                # Get video URL from Cobalt
-                download_url = data.get("url")
-
-                if not download_url:
-                    raise Exception("Video URL topilmadi Cobalt javobida")
-
-                logger.info(f"✅ Got Cobalt download URL: {download_url[:100]}")
-
-                # Get title (Cobalt doesn't provide title, use generic)
-                title = "YouTube Shorts"
-
-                # 📤 Send URL directly to Telegram (Cobalt URLs work perfectly!)
-                logger.info(f"📤 Sending video to Telegram...")
-
-                await message.answer_video(
-                    download_url,
-                    caption="👉@yukla_tube_bot",
-                    supports_streaming=True,
-                    read_timeout=120,
-                    write_timeout=120,
-                    connect_timeout=30
-                )
-
-                await status_msg.delete()
-                logger.info("✅ YouTube Shorts sent successfully via Cobalt API")
-
-            except Exception as e:
-                logger.error(f"YouTube Shorts download error: {e}")
-                import traceback
-                logger.error(f"Traceback: {traceback.format_exc()}")
-
-                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[')
-                try:
-                    await status_msg.edit_text(
-                        f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
-                        parse_mode=None
-                    )
-                except:
-                    await message.answer(MESSAGES['error_generic'])
+            if not success:
+                logger.error("YouTube Shorts yuklanmadi")
 
         # ✅ YOUTUBE /watch?v= - AUDIO yuklash (musiqa uchun)
         elif is_youtube_url(text):
@@ -583,7 +722,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
                     sent_message = await callback.message.answer_audio(
                         result["direct_url"],
                         title=title,
-                        caption="👉@yukla\_tube\_bot",
+                        caption="👉@yukla_tube_bot",
                         read_timeout=90,
                         write_timeout=90,
                         connect_timeout=30
