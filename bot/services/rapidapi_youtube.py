@@ -57,7 +57,7 @@ class RapidAPIYouTubeDownloader:
         Args:
             url: YouTube URL
             mode: 'audio' or 'video'
-            downloads_path: Directory to save files (not used - direct URLs)
+            downloads_path: Directory to save files
 
         Returns:
             Dict with download info or None
@@ -72,7 +72,7 @@ class RapidAPIYouTubeDownloader:
 
         try:
             if mode == "audio":
-                return await self._download_audio(url, file_id, loop)
+                return await self._download_audio(url, file_id, loop, downloads_path)
             else:
                 return await self._download_video(url, file_id, loop)
 
@@ -81,7 +81,7 @@ class RapidAPIYouTubeDownloader:
             logger.exception("Full traceback:")
             return None
 
-    async def _download_audio(self, url: str, file_id: str, loop) -> Optional[Dict]:
+    async def _download_audio(self, url: str, file_id: str, loop, downloads_path: Path) -> Optional[Dict]:
         """Download audio using YT-API."""
 
         # Extract video ID from URL
@@ -119,7 +119,7 @@ class RapidAPIYouTubeDownloader:
             logger.error(f"YT-API error: {response.status_code} - {response.text[:200]}")
             # ⚠️ Fallback to pytubefix OAuth
             logger.warning("⚠️ RapidAPI failed, trying pytubefix OAuth fallback...")
-            return await self._pytubefix_fallback_audio(url, file_id, loop)
+            return await self._pytubefix_fallback_audio(url, file_id, loop, downloads_path)
 
         data = response.json()
 
@@ -129,7 +129,7 @@ class RapidAPIYouTubeDownloader:
             logger.error(f"YT-API failed: {error_msg}")
             # ⚠️ Fallback to pytubefix OAuth
             logger.warning("⚠️ RapidAPI failed, trying pytubefix OAuth fallback...")
-            return await self._pytubefix_fallback_audio(url, file_id, loop)
+            return await self._pytubefix_fallback_audio(url, file_id, loop, downloads_path)
 
         # Get audio formats
         formats = data.get("formats", [])
@@ -276,10 +276,14 @@ class RapidAPIYouTubeDownloader:
 
         return None
 
-    async def _pytubefix_fallback_audio(self, url: str, file_id: str, loop) -> Optional[Dict]:
+    async def _pytubefix_fallback_audio(self, url: str, file_id: str, loop, downloads_path: Path) -> Optional[Dict]:
         """
         Fallback method using pytubefix with OAuth 2.0.
         Bypasses YouTube's PoToken and Sign-in Check restrictions.
+
+        OAuth cache avtomatik ~/.cache/pytubefix/ da saqlanadi.
+
+        Test kodidek: faylni diskga yuklab oladi.
         """
         if not PYTUBEFIX_AVAILABLE:
             logger.error("⚠️ pytubefix not installed - cannot use OAuth fallback")
@@ -288,37 +292,36 @@ class RapidAPIYouTubeDownloader:
         try:
             logger.info("🔐 Using pytubefix OAuth fallback for YouTube download...")
 
-            # OAuth token file path (loyiha ichida)
-            token_file = Path(__file__).parent.parent.parent / "yt_oauth_token.json"
-
-            # Check if OAuth token exists
-            if not token_file.exists():
-                logger.warning(f"⚠️ OAuth token file not found: {token_file}")
-                logger.warning("⚠️ Run 'python generate_oauth_token.py' to create OAuth token")
-                return None
-
-            # Initialize YouTube with OAuth token
+            # Initialize YouTube with OAuth (test kodidek)
             def download_audio():
                 yt = YouTube(
                     url,
                     use_oauth=True,
-                    allow_oauth_cache=True,
-                    token_file=str(token_file)
+                    allow_oauth_cache=True
                 )
 
-                # Get audio stream (highest quality)
-                audio_stream = yt.streams.filter(only_audio=True, file_extension='m4a').order_by('abr').desc().first()
+                logger.info(f"📹 Video topildi: {yt.title}")
+
+                # Get audio stream (test kodidek)
+                audio_stream = yt.streams.get_audio_only()
 
                 if not audio_stream:
-                    # Fallback to any audio stream
+                    # Fallback: boshqa audio formatni topish
                     audio_stream = yt.streams.filter(only_audio=True).first()
 
                 if not audio_stream:
                     logger.error("❌ No audio stream found")
                     return None
 
+                logger.info("⬇️ Faylni yuklab olmoqda...")
+
+                # Faylni downloads_path ga yuklab olish (test kodidek)
+                out_file = audio_stream.download(output_path=str(downloads_path))
+
+                logger.info(f"✅ Fayl yuklandi: {out_file}")
+
                 return {
-                    'url': audio_stream.url,
+                    'file_path': out_file,
                     'title': yt.title,
                     'duration': yt.length
                 }
@@ -332,8 +335,8 @@ class RapidAPIYouTubeDownloader:
             logger.info(f"✅ pytubefix OAuth success: {result['title'][:50]}")
 
             return {
-                "file_path": None,
-                "direct_url": result['url'],
+                "file_path": result['file_path'],
+                "direct_url": None,  # Diskdan yuboriladi
                 "title": result['title'][:100],
                 "duration": result['duration'],
                 "file_id": file_id,
