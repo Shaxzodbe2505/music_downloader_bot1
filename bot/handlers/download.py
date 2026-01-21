@@ -545,7 +545,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         try:
             await callback.message.answer_audio(
                 cached_file_id,
-                caption="👉@yukla\\_tube\\_bot"
+                caption="👉@yukla\_tube\_bot"
             )
             await callback.answer("✅ Yuborildi!")
             return
@@ -560,13 +560,13 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         if is_youtube_url(url):
             from bot.config.settings import settings
 
-            # 1) RapidAPI bilan urinish
+            # 1) YT-API bilan urinish
             yt_downloader = RapidAPIYouTubeDownloader()
             result = await yt_downloader.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
             if not result:
                 # 2) yt-dlp fallback
-                logger.warning("⚠️ RapidAPI failed, trying yt-dlp...")
+                logger.warning("⚠️ YT-API failed, trying yt-dlp...")
                 yt_multi = YouTubeMultiCookieDownloader()
                 result = await yt_multi.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
@@ -583,16 +583,16 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         retry_delay = 2
         sent_message = None
 
-        # ✅ Direct URL yoki file_path ni tekshirish
+        # ✅ Direct URL bilan yuborish
         if result.get("direct_url"):
-            logger.info("✅ Sending via direct URL")
+            logger.info("✅ Sending via direct URL from YT-API")
 
             for attempt in range(max_retries):
                 try:
                     sent_message = await callback.message.answer_audio(
                         result["direct_url"],
                         title=title,
-                        caption="👉@yukla\\_tube\\_bot",
+                        caption="👉@yukla\_tube\_bot",
                         read_timeout=90,
                         write_timeout=90,
                         connect_timeout=30
@@ -602,7 +602,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
                     if "flood control" in str(send_error).lower() or "retry after" in str(send_error).lower():
                         if attempt < max_retries - 1:
                             import re
-                            match = re.search(r'retry after (\\d+)', str(send_error), re.IGNORECASE)
+                            match = re.search(r'retry after (\d+)', str(send_error), re.IGNORECASE)
                             wait_time = int(match.group(1)) if match else retry_delay
                             logger.info(f"⏳ Flood control: waiting {wait_time}s")
                             await asyncio.sleep(wait_time)
@@ -611,7 +611,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
                     else:
                         raise
 
-            file_path = None  # Direct URL ishlatildi, file yo'q
+            file_path = None  # Direct URL ishlatildi
 
         elif result.get("file_path"):
             logger.info("✅ Sending from disk")
@@ -620,7 +620,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
             sent_message = await callback.message.answer_audio(
                 audio_file,
                 title=title,
-                caption="👉@yukla\\_tube\\_bot"
+                caption="👉@yukla\_tube\_bot"
             )
         else:
             raise Exception("Na direct_url, na file_path topilmadi")
@@ -637,14 +637,13 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         import traceback
         logger.error(f"Traceback: {traceback.format_exc()}")
 
-        error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`', '\\`')
+        error_text = str(e)[:100].replace('_', '\_').replace(' ', '\ ').replace('[', '\[').replace('`', '\`')
         await download_msg.edit_text(
-            f"{MESSAGES['error_generic']}\\n\\nXato: {error_text}",
+            f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
             parse_mode=None
         )
     finally:
         cleanup_file(file_path)
-
 
 @router.callback_query(F.data.startswith("searchnav:"))
 async def handle_search_pagination(callback: CallbackQuery):
