@@ -1,6 +1,7 @@
 """API Keys Manager - RapidAPI keylarni boshqarish."""
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Optional, List, Dict
 from datetime import datetime
@@ -9,6 +10,13 @@ logger = logging.getLogger(__name__)
 
 
 class APIKeysManager:
+
+    def get_rapidapi_username(self) -> Optional[str]:
+        """Get RapidAPI username for whitelisting MP3 downloads."""
+        username = os.getenv("RAPIDAPI_USERNAME", "")
+        if not username:
+            logger.warning("⚠️ RAPIDAPI_USERNAME not set in environment")
+        return username
     """RapidAPI keylarni JSON faylda saqlash va boshqarish."""
 
     def __init__(self, config_file: str = "api_keys.json"):
