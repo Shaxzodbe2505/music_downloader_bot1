@@ -15,27 +15,19 @@ class RapidAPISocialDownloader:
     """
 
     def __init__(self):
-        # PRIORITY 1: .env dan to'g'ridan-to'g'ri o'qish
-        self.api_key = os.getenv("RAPIDAPI_SOCIAL_KEY")
+        # Get RapidAPI key from manager or environment
+        from bot.utils.api_keys_manager import api_keys_manager
 
-        # PRIORITY 2: api_keys_manager dan
-        if not self.api_key:
-            try:
-                from bot.utils.api_keys_manager import api_keys_manager
-                self.api_key = api_keys_manager.get_active_key("social_media")
-            except Exception as e:
-                logger.warning(f"⚠️ api_keys_manager error: {e}")
+        self.api_key = api_keys_manager.get_active_key("social_media")
 
-        # PRIORITY 3: Fallback to RAPIDAPI_KEY
+        # Fallback to environment variables (priority order)
         if not self.api_key:
-            self.api_key = os.getenv("RAPIDAPI_KEY", "")
+            self.api_key = os.getenv("RAPIDAPI_SOCIAL_KEY") or os.getenv("RAPIDAPI_KEY", "")
 
         if not self.api_key:
             logger.warning("⚠️ RAPIDAPI_SOCIAL_KEY not found - Social media downloads will fail")
         else:
-            # DEBUG: API key'ni tekshirish
-            logger.info(f"✅ RapidAPI initialized with key: {self.api_key[:10]}...{self.api_key[-4:]}")
-            logger.info(f"🔑 Key length: {len(self.api_key)}")
+            logger.info("✅ RapidAPI Social Media downloader initialized")
 
     async def download_info(self, url: str) -> Optional[Dict]:
         """
@@ -53,10 +45,11 @@ class RapidAPISocialDownloader:
 
         logger.info(f"🔍 Fetching download info for: {url}")
 
+        # Faqat obuna bo'lgan API'dan foydalaning
         try:
             result = await self._try_social_download_all_in_one(url)
             if result:
-                logger.info(f"✅ Successfully downloaded: {result['type']} - {result['title']}")
+                logger.info("✅ Successfully downloaded media info")
                 return result
             else:
                 logger.error("❌ Failed to get media info")
@@ -102,10 +95,12 @@ class RapidAPISocialDownloader:
             # Xatolik holatlarini tekshirish
             if response.status_code == 403:
                 logger.error(f"❌ API subscription error: {response.text[:200]}")
+                logger.error("🔑 Tekshiring: RapidAPI saytida 'Social Download All in One' ga obuna bormi?")
                 return None
 
             if response.status_code == 401:
                 logger.error(f"❌ API key invalid: {response.text[:200]}")
+                logger.error("🔑 API key'ni tekshiring!")
                 return None
 
             if response.status_code != 200:
@@ -113,75 +108,49 @@ class RapidAPISocialDownloader:
                 return None
 
             data = response.json()
+            logger.info(f"📦 API response data keys: {list(data.keys())}")
 
             # Response strukturasini tekshirish
             if not data:
                 logger.warning("⚠️ Empty response from API")
                 return None
 
-            # API xatolik qaytarganini tekshirish
-            if data.get("error"):
-                logger.error(f"❌ API error: {data.get('error')}")
+            # Turli response formatlarini qo'llab-quvvatlash
+            medias = data.get("medias") or data.get("media") or []
+
+            if not medias:
+                logger.warning(f"⚠️ No medias in response. Full response: {data}")
                 return None
 
-            # Medias array'ni olish
-            medias = data.get("medias", [])
+            if not isinstance(medias, list):
+                medias = [medias]
 
-            if not medias or not isinstance(medias, list) or len(medias) == 0:
-                logger.warning(f"⚠️ No medias in response")
-                return None
-
-            # Birinchi media obyektini olish (eng yaxshi sifat)
+            # Birinchi media obyektini olish
             media = medias[0]
-            download_url = media.get("url")
+            download_url = media.get("url") or media.get("download_url") or media.get("video_url")
 
             if not download_url:
-                logger.warning(f"⚠️ No download URL in media")
+                logger.warning(f"⚠️ No download URL in media: {media}")
                 return None
 
             # Media type aniqlash
             media_type = media.get("type", "video").lower()
-            if media_type not in ["video", "image", "audio"]:
-                # Agar type yo'q bo'lsa, extension'dan aniqlash
-                extension = media.get("extension", "mp4").lower()
-                if extension in ["mp4", "mov", "avi", "webm"]:
-                    media_type = "video"
-                elif extension in ["jpg", "jpeg", "png", "gif", "webp"]:
-                    media_type = "image"
-                elif extension in ["mp3", "m4a", "wav"]:
-                    media_type = "audio"
-                else:
-                    media_type = "video"  # Default
+            if media_type not in ["video", "image", "photo"]:
+                media_type = "video"
 
-            # Title olish
-            title = data.get("title") or media.get("title") or "Social Media"
-            if len(title) > 100:
-                title = title[:100]
-
-            # Thumbnail olish
-            thumbnail = (
-                media.get("thumbnail") or
-                data.get("thumbnail") or
-                None
-            )
-
-            # Quality aniqlash
-            quality = media.get("quality", "hd")
-            resolution = media.get("resolution", "")
+            # photo -> image
+            if media_type == "photo":
+                media_type = "image"
 
             result = {
                 "url": download_url,
-                "title": title,
-                "thumbnail": thumbnail,
-                "quality": quality,
-                "resolution": resolution,
+                "title": (data.get("title") or media.get("title") or "Media")[:100],
+                "thumbnail": media.get("thumbnail") or media.get("thumb") or data.get("thumbnail"),
+                "quality": media.get("quality", "hd"),
                 "type": media_type,
-                "duration": data.get("duration") or media.get("duration"),
-                "author": data.get("author", "Unknown"),
-                "source": data.get("source", "social_media")
             }
 
-            logger.info(f"✅ Parsed: {result['type']} | {result['quality']} | {result['title'][:50]}")
+            logger.info(f"✅ Successfully parsed media: {result['type']} - {result['title']}")
             return result
 
         except requests.exceptions.Timeout:
@@ -189,9 +158,6 @@ class RapidAPISocialDownloader:
             return None
         except requests.exceptions.RequestException as e:
             logger.error(f"🌐 Network error: {e}")
-            return None
-        except ValueError as e:
-            logger.error(f"❌ JSON parse error: {e}")
             return None
         except Exception as e:
             logger.error(f"❌ Unexpected error: {e}")
