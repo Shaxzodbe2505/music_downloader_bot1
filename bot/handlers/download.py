@@ -511,6 +511,8 @@ async def handle_text(message: Message, state: FSMContext):
             await status_msg.edit_text(MESSAGES["error_generic"])
 
 
+# handle_search_result_callback funksiyasini to'g'irlash
+
 @router.callback_query(F.data.startswith("search:"))
 async def handle_search_result_callback(callback: CallbackQuery, state: FSMContext):
     """Handle search result selection - download audio directly."""
@@ -536,18 +538,19 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         await callback.answer("URL topilmadi. Qayta urinib ko'ring.", show_alert=True)
         return
 
+    # ✅ Keshdan tekshirish
     cached_file_id = audio_cache.get(url)
     if cached_file_id:
-        logger.info(f"Cache hit! Sending cached audio instantly")
+        logger.info(f"✅ Cache hit! Sending cached audio instantly")
         try:
             await callback.message.answer_audio(
                 cached_file_id,
-                caption="👉@yukla\_tube\_bot"
+                caption="👉@yukla\\_tube\\_bot"
             )
             await callback.answer("✅ Yuborildi!")
             return
         except Exception as e:
-            logger.warning(f"Cache failed, downloading: {e}")
+            logger.warning(f"⚠️ Cache failed, downloading: {e}")
 
     await callback.answer("⏳ Yuklanmoqda...", show_alert=False)
     download_msg = await callback.message.answer(MESSAGES["downloading"])
@@ -557,33 +560,39 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
         if is_youtube_url(url):
             from bot.config.settings import settings
 
+            # 1) RapidAPI bilan urinish
             yt_downloader = RapidAPIYouTubeDownloader()
             result = await yt_downloader.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
             if not result:
-                logger.warning("RapidAPI failed, trying multi-cookie yt-dlp...")
+                # 2) yt-dlp fallback
+                logger.warning("⚠️ RapidAPI failed, trying yt-dlp...")
                 yt_multi = YouTubeMultiCookieDownloader()
                 result = await yt_multi.download(url, mode="audio", downloads_path=settings.DOWNLOADS_PATH)
 
                 if not result:
                     raise Exception("YouTube yuklab bo'lmadi")
         else:
+            # Boshqa platformalar uchun
             downloader = MediaDownloader()
             result = await downloader.download(url, mode="audio")
 
-        title = result["title"]
+        title = result.get("title", "Audio")
 
         max_retries = 3
         retry_delay = 2
         sent_message = None
 
+        # ✅ Direct URL yoki file_path ni tekshirish
         if result.get("direct_url"):
+            logger.info("✅ Sending via direct URL")
+
             for attempt in range(max_retries):
                 try:
                     sent_message = await callback.message.answer_audio(
                         result["direct_url"],
                         title=title,
-                        caption="👉@yukla\_tube\_bot",
+                        caption="👉@yukla\\_tube\\_bot",
                         read_timeout=90,
                         write_timeout=90,
                         connect_timeout=30
@@ -593,7 +602,7 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
                     if "flood control" in str(send_error).lower() or "retry after" in str(send_error).lower():
                         if attempt < max_retries - 1:
                             import re
-                            match = re.search(r'retry after (\d+)', str(send_error), re.IGNORECASE)
+                            match = re.search(r'retry after (\\d+)', str(send_error), re.IGNORECASE)
                             wait_time = int(match.group(1)) if match else retry_delay
                             logger.info(f"⏳ Flood control: waiting {wait_time}s")
                             await asyncio.sleep(wait_time)
@@ -602,27 +611,35 @@ async def handle_search_result_callback(callback: CallbackQuery, state: FSMConte
                     else:
                         raise
 
-            file_path = None
-        else:
+            file_path = None  # Direct URL ishlatildi, file yo'q
+
+        elif result.get("file_path"):
+            logger.info("✅ Sending from disk")
             file_path = result["file_path"]
             audio_file = FSInputFile(file_path)
             sent_message = await callback.message.answer_audio(
                 audio_file,
                 title=title,
-                caption="👉@yukla\_tube\_bot"
+                caption="👉@yukla\\_tube\\_bot"
             )
+        else:
+            raise Exception("Na direct_url, na file_path topilmadi")
 
-        if sent_message.audio:
+        # ✅ Keshga saqlash
+        if sent_message and sent_message.audio:
             audio_cache.store(url, sent_message.audio.file_id)
-            logger.info(f"Cached audio file_id")
+            logger.info(f"✅ Cached audio file_id")
 
         await download_msg.delete()
 
     except Exception as e:
         logger.error(f"Search result download error: {e}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
+
         error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`', '\\`')
         await download_msg.edit_text(
-            f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
+            f"{MESSAGES['error_generic']}\\n\\nXato: {error_text}",
             parse_mode=None
         )
     finally:
