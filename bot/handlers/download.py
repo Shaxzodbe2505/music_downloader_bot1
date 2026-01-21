@@ -219,7 +219,7 @@ async def handle_text(message: Message, state: FSMContext):
 
             except Exception as e:
                 logger.error(f"Social media download error: {e}")
-                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[').replace('`', '\\`')
+                error_text = str(e)[:100].replace('_', r'\_').replace(' ', r'\ ').replace('[', r'\[').replace('`', r'\`')
                 try:
                     await status_msg.edit_text(
                         f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
