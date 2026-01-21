@@ -114,46 +114,21 @@ class RapidAPISocialDownloader:
 
             data = response.json()
 
-            # ✅ FIX: Response'ni to'liq log qilamiz
-            logger.info(f"📦 Full API response: {data}")
-
             # Response strukturasini tekshirish
             if not data:
                 logger.warning("⚠️ Empty response from API")
                 return None
 
-            # ✅ FIX: API xatolik qaytarganini to'g'ri tekshirish
-            # Ba'zi API'lar {"error": true, "message": "..."} qaytaradi
-            # Ba'zilari {"success": false, "error": "..."} qaytaradi
-            if data.get("error") is True or data.get("success") is False:
-                error_msg = data.get("message") or data.get("error") or "Unknown error"
-                logger.error(f"❌ API returned error: {error_msg}")
+            # API xatolik qaytarganini tekshirish
+            if data.get("error"):
+                logger.error(f"❌ API error: {data.get('error')}")
                 return None
 
-            # ✅ FIX: Medias array'ni turli joylarda qidirish
-            medias = data.get("medias") or data.get("data", {}).get("medias") or []
+            # Medias array'ni olish
+            medias = data.get("medias", [])
 
             if not medias or not isinstance(medias, list) or len(medias) == 0:
-                logger.warning(f"⚠️ No medias in response. Keys in response: {list(data.keys())}")
-
-                # ✅ FIX: Agar medias yo'q bo'lsa, boshqa strukturani tekshirish
-                # Ba'zi API'lar to'g'ridan-to'g'ri data ichida URL qaytaradi
-                if data.get("url") or data.get("download_url"):
-                    direct_url = data.get("url") or data.get("download_url")
-                    logger.info(f"✅ Found direct URL in response root")
-
-                    return {
-                        "url": direct_url,
-                        "title": data.get("title", "Social Media"),
-                        "thumbnail": data.get("thumbnail"),
-                        "quality": "hd",
-                        "resolution": "",
-                        "type": "video",
-                        "duration": data.get("duration"),
-                        "author": data.get("author", "Unknown"),
-                        "source": "social_media"
-                    }
-
+                logger.warning(f"⚠️ No medias in response")
                 return None
 
             # Birinchi media obyektini olish (eng yaxshi sifat)
@@ -161,7 +136,7 @@ class RapidAPISocialDownloader:
             download_url = media.get("url")
 
             if not download_url:
-                logger.warning(f"⚠️ No download URL in media. Media keys: {list(media.keys())}")
+                logger.warning(f"⚠️ No download URL in media")
                 return None
 
             # Media type aniqlash
@@ -217,7 +192,6 @@ class RapidAPISocialDownloader:
             return None
         except ValueError as e:
             logger.error(f"❌ JSON parse error: {e}")
-            logger.error(f"Response text: {response.text[:500]}")
             return None
         except Exception as e:
             logger.error(f"❌ Unexpected error: {e}")

@@ -228,91 +228,69 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (RapidAPI Social Media Video Downloader)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (Cobalt API - bepul va ishonchli!)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
 
             try:
-                logger.info("📹 YouTube Shorts detected - using RapidAPI Social Media Video Downloader")
+                logger.info("📹 YouTube Shorts detected - using Cobalt API")
 
-                # Extract video ID from URL
-                import re
-                video_id_match = re.search(r'/shorts/([a-zA-Z0-9_-]+)', text)
-                if not video_id_match:
-                    raise Exception("Video ID topilmadi")
+                # 🌐 Cobalt API - Open source, free, Telegram-friendly
+                # Official: https://github.com/imputnet/cobalt
+                # Public instance: https://api.cobalt.tools
 
-                video_id = video_id_match.group(1)
-                logger.info(f"📹 Video ID: {video_id}")
+                cobalt_url = "https://api.cobalt.tools/api/json"
 
-                # RapidAPI Social Media Video Downloader
-                api_key = os.getenv("RAPIDAPI_YOUTUBE_SHORTS_KEY") or os.getenv("RAPIDAPI_SOCIAL_KEY")
-
-                if not api_key:
-                    raise Exception("RAPIDAPI_YOUTUBE_SHORTS_KEY topilmadi")
-
-                # API endpoint
-                api_url = "https://youtube-mp36.p.rapidapi.com/dl"
-
-                headers = {
-                    "x-rapidapi-key": api_key,
-                    "x-rapidapi-host": "youtube-mp36.p.rapidapi.com"
-                }
-
-                params = {
-                    "id": video_id  # ❗ "url" emas, "id" ishlatiladi
+                payload = {
+                    "url": text,
+                    "videoQuality": "720"  # 720p (optimal for Telegram)
                 }
 
                 loop = asyncio.get_event_loop()
 
+                # Call Cobalt API
+                logger.info(f"📡 Calling Cobalt API with URL: {text}")
                 response = await loop.run_in_executor(
                     None,
-                    lambda: requests.get(api_url, headers=headers, params=params, timeout=30)
-                )
-
-                if response.status_code == 200:
-                    data = response.json()
-                    download_url = data.get("link")  # ❗ "dlink" emas, "link"
-                    title = data.get("title", "YouTube Shorts")
-
-                    if download_url:
-                        await message.answer_video(
-                            download_url,
-                            caption=f"🎬 {title}\n\n👉@yukla\_tube\_bot",
-                            supports_streaming=True
-                        )
-                        await status_msg.delete()
-                        return True
-
-                # Call API
-                logger.info(f"📡 Calling RapidAPI...")
-                response = await loop.run_in_executor(
-                    None,
-                    lambda: requests.post(api_url, json=payload, headers=headers, timeout=30)
+                    lambda: requests.post(
+                        cobalt_url,
+                        json=payload,
+                        headers={
+                            "Accept": "application/json",
+                            "Content-Type": "application/json"
+                        },
+                        timeout=30
+                    )
                 )
 
                 if response.status_code != 200:
-                    logger.error(f"API error: {response.status_code} - {response.text}")
-                    raise Exception(f"API error: {response.status_code}")
+                    logger.error(f"Cobalt API error: {response.status_code} - {response.text}")
+                    raise Exception(f"Cobalt API error: {response.status_code}")
 
                 data = response.json()
-                logger.info(f"✅ API response: {data}")
+                logger.info(f"✅ Cobalt API response: {data}")
 
-                # Parse response
-                if not data.get("success"):
-                    error_msg = data.get("message", "Unknown error")
-                    raise Exception(f"API error: {error_msg}")
+                # Parse Cobalt response
+                status = data.get("status")
 
-                # Get download URL
-                download_url = data.get("download_url")
-                title = data.get("title", "YouTube Shorts")
+                if status == "error" or status == "rate-limit":
+                    error_text = data.get("text", "Unknown error")
+                    raise Exception(f"Cobalt error: {error_text}")
+
+                # Get video URL from Cobalt
+                download_url = data.get("url")
 
                 if not download_url:
-                    raise Exception("Download URL topilmadi")
+                    raise Exception("Video URL topilmadi Cobalt javobida")
 
-                logger.info(f"✅ Got URL: {download_url[:100]}")
-                logger.info(f"🎬 Title: {title[:50]}")
+                logger.info(f"✅ Got Cobalt download URL: {download_url[:100]}")
 
-                # Send to Telegram
+                # Get title (Cobalt doesn't provide title, use generic)
+                title = "YouTube Shorts"
+
+                # 📤 Send URL directly to Telegram (Cobalt URLs work perfectly!)
+                logger.info(f"📤 Sending video to Telegram...")
+
                 await message.answer_video(
                     download_url,
                     caption="👉@yukla\_tube\_bot",
@@ -323,10 +301,10 @@ async def handle_text(message: Message, state: FSMContext):
                 )
 
                 await status_msg.delete()
-                logger.info("✅ YouTube Shorts sent!")
+                logger.info("✅ YouTube Shorts sent successfully via Cobalt API")
 
             except Exception as e:
-                logger.error(f"YouTube Shorts error: {e}")
+                logger.error(f"YouTube Shorts download error: {e}")
                 import traceback
                 logger.error(f"Traceback: {traceback.format_exc()}")
 
