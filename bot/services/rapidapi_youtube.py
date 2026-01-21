@@ -83,13 +83,9 @@ class RapidAPIYouTubeDownloader:
 
         logger.info(f"Requesting RapidAPI audio for video ID: {video_id}")
 
-        # ✅ Import RapidAPI username dan API keys manager
+        # ✅ Get username from environment (not required)
         from bot.utils.api_keys_manager import api_keys_manager
-        rapidapi_username = api_keys_manager.get_rapidapi_username()  # Bu funksiya kerak!
-
-        if not rapidapi_username:
-            logger.error("RapidAPI username not configured!")
-            return None
+        rapidapi_username = api_keys_manager.get_rapidapi_username()  # Can be empty
 
         # Step 1: Request download link from RapidAPI
         headers = {
@@ -155,14 +151,29 @@ class RapidAPIYouTubeDownloader:
             return None
 
         # ✅ Step 2: Download MP3 to memory with whitelist headers
-        logger.info(f"📥 Downloading MP3 from RapidAPI URL with whitelist...")
+        logger.info(f"📥 Downloading MP3 from RapidAPI URL...")
 
-        # ✅ Whitelist headers - Method 1
-        download_headers = {
-            'User-Agent': f'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 {rapidapi_username}',
-            'Accept': '*/*',
-            'Referer': 'https://www.youtube.com/',
-        }
+        # ✅ Build download headers
+        if rapidapi_username:
+            # Method 1: User-Agent with username
+            import hashlib
+            username_md5 = hashlib.md5(rapidapi_username.encode()).hexdigest()
+
+            download_headers = {
+                'User-Agent': f'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 {rapidapi_username}',
+                'X-RUN': username_md5,
+                'Accept': '*/*',
+                'Referer': 'https://www.youtube.com/',
+            }
+            logger.info(f"✅ Using whitelist headers with username: {rapidapi_username}")
+        else:
+            # Fallback: try without username (may work or may get 404)
+            download_headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                'Accept': '*/*',
+                'Referer': 'https://www.youtube.com/',
+            }
+            logger.warning("⚠️ No RAPIDAPI_USERNAME - trying without whitelist (may fail)")
 
         # Download MP3 to memory
         mp3_response = await loop.run_in_executor(
@@ -177,6 +188,8 @@ class RapidAPIYouTubeDownloader:
 
         if mp3_response.status_code != 200:
             logger.error(f"MP3 download failed: HTTP {mp3_response.status_code}")
+            logger.error(f"Headers sent: {download_headers}")
+            logger.error(f"Response: {mp3_response.text[:200]}")
             return None
 
         # Read content to memory
@@ -185,8 +198,8 @@ class RapidAPIYouTubeDownloader:
 
         # ✅ Return in-memory MP3 data
         return {
-            "file_path": None,  # No disk file
-            "mp3_data": mp3_content,  # ✅ Yangi field!
+            "file_path": None,
+            "mp3_data": mp3_content,
             "title": title[:100],
             "duration": 0,
             "file_id": file_id,
