@@ -76,13 +76,20 @@ class RapidAPIYouTubeDownloader:
     async def _download_audio(self, url: str, file_id: str, downloads_path: Path, loop) -> Optional[Dict]:
         """Download audio using RapidAPI YouTube to MP3."""
 
-        # Extract video ID from URL
         video_id = self._extract_video_id(url)
         if not video_id:
             logger.error(f"Could not extract video ID from {url}")
             return None
 
         logger.info(f"Requesting RapidAPI audio for video ID: {video_id}")
+
+        # ✅ Import RapidAPI username dan API keys manager
+        from bot.utils.api_keys_manager import api_keys_manager
+        rapidapi_username = api_keys_manager.get_rapidapi_username()  # Bu funksiya kerak!
+
+        if not rapidapi_username:
+            logger.error("RapidAPI username not configured!")
+            return None
 
         # Step 1: Request download link from RapidAPI
         headers = {
@@ -108,17 +115,16 @@ class RapidAPIYouTubeDownloader:
 
         data = response.json()
 
-        # ✅ O'jarlik bilan kutish - "processing" bo'lsa 30 soniyagacha retry qilamiz!
-        max_retries = 10  # 10 marta urinish (3s x 10 = 30s)
+        # ✅ Retry mechanism
+        max_retries = 10
         retry_count = 0
 
         while data.get("status") == "processing" and retry_count < max_retries:
             retry_count += 1
-            wait_time = 3  # 3 soniya kutish
+            wait_time = 3
             logger.info(f"🔄 Video processing... retry {retry_count}/{max_retries} (waiting {wait_time}s)")
             await asyncio.sleep(wait_time)
 
-            # Qayta so'rov yuborish
             response = await loop.run_in_executor(
                 None,
                 lambda: requests.get(
@@ -131,14 +137,12 @@ class RapidAPIYouTubeDownloader:
 
             if response.status_code == 200:
                 data = response.json()
-                # Agar "ok" bo'lsa, loopdan chiqamiz
                 if data.get("status") == "ok":
                     logger.info(f"✅ Video ready after {retry_count} retries!")
                     break
             else:
                 logger.warning(f"Retry {retry_count} failed with status {response.status_code}")
 
-        # Check if conversion successful
         if data.get("status") != "ok":
             logger.error(f"RapidAPI failed after {retry_count} retries. Status: {data.get('status')}")
             return None
@@ -150,13 +154,39 @@ class RapidAPIYouTubeDownloader:
             logger.error("No download URL from RapidAPI")
             return None
 
-        # ✅ Return direct URL - let Telegram download it!
-        # No need to download to server, Telegram bot API can send URLs directly
-        logger.info(f"✅ Got RapidAPI download URL: {title}")
+        # ✅ Step 2: Download MP3 to memory with whitelist headers
+        logger.info(f"📥 Downloading MP3 from RapidAPI URL with whitelist...")
 
+        # ✅ Whitelist headers - Method 1
+        download_headers = {
+            'User-Agent': f'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 {rapidapi_username}',
+            'Accept': '*/*',
+            'Referer': 'https://www.youtube.com/',
+        }
+
+        # Download MP3 to memory
+        mp3_response = await loop.run_in_executor(
+            None,
+            lambda: requests.get(
+                download_url,
+                headers=download_headers,
+                timeout=90,
+                stream=True
+            )
+        )
+
+        if mp3_response.status_code != 200:
+            logger.error(f"MP3 download failed: HTTP {mp3_response.status_code}")
+            return None
+
+        # Read content to memory
+        mp3_content = await loop.run_in_executor(None, lambda: mp3_response.content)
+        logger.info(f"✅ Downloaded MP3 to memory: {len(mp3_content)} bytes")
+
+        # ✅ Return in-memory MP3 data
         return {
-            "file_path": None,  # No local file
-            "direct_url": download_url,  # Direct URL for Telegram
+            "file_path": None,  # No disk file
+            "mp3_data": mp3_content,  # ✅ Yangi field!
             "title": title[:100],
             "duration": 0,
             "file_id": file_id,
