@@ -28,6 +28,7 @@ class RapidAPIYouTubeDownloader:
     - Direct download URLs (no 404 issues!)
     - Audio + Video support
     - Fast and reliable
+    - OAuth fallback for both audio and video
 
     Cost: Free tier available
     """
@@ -72,7 +73,7 @@ class RapidAPIYouTubeDownloader:
             if mode == "audio":
                 return await self._download_audio(url, file_id, loop, downloads_path)
             else:
-                return await self._download_video(url, file_id, loop)
+                return await self._download_video(url, file_id, loop, downloads_path)
 
         except Exception as e:
             logger.error(f"Download error: {e}")
@@ -177,13 +178,13 @@ class RapidAPIYouTubeDownloader:
             "ext": ext if 'ext' in locals() else "m4a",
         }
 
-    async def _download_video(self, url: str, file_id: str, loop) -> Optional[Dict]:
-        """Download video using YT-API."""
+    async def _download_video(self, url: str, file_id: str, loop, downloads_path: Path) -> Optional[Dict]:
+        """Download video using YT-API with OAuth fallback."""
 
-        # ✅ Agar API kalit bo'lmasa, video uchun ham fallback
+        # ✅ Agar API kalit bo'lmasa, darhol OAuth ga o'tish (Shorts uchun!)
         if not self.api_key:
-            logger.error("⚠️ No RapidAPI key - video download requires API key")
-            return None
+            logger.warning("⚠️ No RapidAPI key - using pytubefix OAuth directly for VIDEO")
+            return await self._pytubefix_fallback_video(url, file_id, loop, downloads_path)
 
         video_id = self._extract_video_id(url)
         if not video_id:
@@ -214,14 +215,18 @@ class RapidAPIYouTubeDownloader:
 
         if response.status_code != 200:
             logger.error(f"YT-API video error: {response.status_code}")
-            return None
+            # ⚠️ Fallback to pytubefix OAuth
+            logger.warning("⚠️ RapidAPI failed, trying pytubefix OAuth fallback for VIDEO...")
+            return await self._pytubefix_fallback_video(url, file_id, loop, downloads_path)
 
         data = response.json()
 
         if not data.get("status") == "ok":
             error_msg = data.get("msg", "Unknown error")
             logger.error(f"YT-API failed: {error_msg}")
-            return None
+            # ⚠️ Fallback to pytubefix OAuth
+            logger.warning("⚠️ RapidAPI failed, trying pytubefix OAuth fallback for VIDEO...")
+            return await self._pytubefix_fallback_video(url, file_id, loop, downloads_path)
 
         # Get video formats (prefer 720p or 480p)
         formats = data.get("formats", [])
@@ -296,7 +301,7 @@ class RapidAPIYouTubeDownloader:
             return None
 
         try:
-            logger.info("🔐 Using pytubefix OAuth fallback for YouTube download...")
+            logger.info("🔐 Using pytubefix OAuth fallback for YouTube AUDIO download...")
 
             # Initialize YouTube with OAuth
             def download_audio():
@@ -365,39 +370,48 @@ class RapidAPIYouTubeDownloader:
 
         OAuth cache avtomatik ~/.cache/pytubefix/ da saqlanadi.
 
-        Test kodidek: faylni diskga yuklab oladi.
+        Faylni diskga yuklab oladi - Shorts uchun ham ishlaydi!
         """
         if not PYTUBEFIX_AVAILABLE:
             logger.error("⚠️ pytubefix not installed - cannot use OAuth fallback")
             return None
 
         try:
-            logger.info("🔐 Using pytubefix OAuth fallback for YouTube VIDEO download...")
+            logger.info("🔐 Using pytubefix OAuth fallback for YouTube VIDEO download (Shorts compatible)...")
 
-            # Initialize YouTube with OAuth (test kodidek)
+            # Initialize YouTube with OAuth
             def download_video():
+                # ✅ Token faylini aniq ko'rsatish
+                token_file = str(self.oauth_token_path) if self.oauth_token_path.exists() else None
+
                 yt = YouTube(
                     url,
                     use_oauth=True,
-                    allow_oauth_cache=True
+                    allow_oauth_cache=True,
+                    token_file=token_file  # ✅ Token faylini aniq berish
                 )
 
                 logger.info(f"📹 Video topildi: {yt.title}")
 
-                # Get video stream (720p yoki eng yaxshi formatni olish)
-                video_stream = yt.streams.filter(progressive=True, file_extension='mp4').order_by('resolution').desc().first()
+                # Get video stream (progressive - audio + video birga)
+                # Shorts uchun 720p yoki eng yaxshi sifat
+                video_stream = yt.streams.filter(
+                    progressive=True,
+                    file_extension='mp4'
+                ).order_by('resolution').desc().first()
 
                 if not video_stream:
                     # Fallback: boshqa video formatni topish
+                    logger.warning("⚠️ Progressive stream not found, trying adaptive...")
                     video_stream = yt.streams.filter(file_extension='mp4').first()
 
                 if not video_stream:
                     logger.error("❌ No video stream found")
                     return None
 
-                logger.info(f"⬇️ Video yuklab olmoqda... ({video_stream.resolution})")
+                logger.info(f"⬇️ Video yuklab olmoqda... ({video_stream.resolution or 'unknown'})")
 
-                # Faylni downloads_path ga yuklab olish (test kodidek)
+                # Faylni downloads_path ga yuklab olish
                 out_file = video_stream.download(output_path=str(downloads_path))
 
                 logger.info(f"✅ Video yuklandi: {out_file}")

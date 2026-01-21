@@ -5,6 +5,7 @@ import io
 import asyncio
 import requests
 import yt_dlp
+import uuid  # ✅ UUID import qo'shildi
 from pathlib import Path
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, FSInputFile, BufferedInputFile
@@ -228,114 +229,47 @@ async def handle_text(message: Message, state: FSMContext):
                 except:
                     await message.answer(MESSAGES['error_generic'])
 
-        # ✅ YOUTUBE SHORTS - VIDEO yuklash (Cobalt API - bepul va ishonchli!)
+        # ✅ YOUTUBE SHORTS - VIDEO yuklash (pytubefix OAuth - Cobalt o'rniga!)
         elif is_youtube_url(text) and ("/shorts/" in text):
             status_msg = await message.answer(MESSAGES["downloading"])
+            file_path = None
 
             try:
-                logger.info("📹 YouTube Shorts detected - using Cobalt API")
+                logger.info("📹 YouTube Shorts detected - using pytubefix OAuth")
 
-                # 🌐 Cobalt API - Open source, free, Telegram-friendly
-                # Official: https://github.com/imputnet/cobalt
-                # Public instance: https://api.cobalt.tools
+                from bot.config.settings import settings
 
-                cobalt_url = "https://api.cobalt.tools/api/json"
+                # ✅ RapidAPI YT-API downloader (OAuth fallback bilan)
+                yt_downloader = RapidAPIYouTubeDownloader()
 
-                payload = {
-                    "url": text,
-                    "videoQuality": "720"  # 720p (optimal for Telegram)
-                }
-
-                loop = asyncio.get_event_loop()
-
-                # Call Cobalt API
-                logger.info(f"📡 Calling Cobalt API with URL: {text}")
-                response = await loop.run_in_executor(
-                    None,
-                    lambda: requests.post(
-                        cobalt_url,
-                        json=payload,
-                        headers={
-                            "Accept": "application/json",
-                            "Content-Type": "application/json"
-                        },
-                        timeout=30
-                    )
+                # mode="video" bilan chaqirish - downloader ichida OAuth fallback avtomatik ishlaydi
+                result = await yt_downloader.download(
+                    text,
+                    mode="video",
+                    downloads_path=settings.DOWNLOADS_PATH
                 )
 
-                if response.status_code != 200:
-                    logger.error(f"Cobalt API error: {response.status_code} - {response.text}")
-                    raise Exception(f"Cobalt API error: {response.status_code}")
+                if not result:
+                    raise Exception("YouTube Shorts yuklab bo'lmadi")
 
-                data = response.json()
-                logger.info(f"✅ Cobalt API response: {data}")
+                # ✅ Fayl diskda - yuborish
+                file_path = result.get("file_path")
+                title = result.get("title", "YouTube Shorts")
 
-                # Parse Cobalt response
-                status = data.get("status")
+                if not file_path or not os.path.exists(file_path):
+                    raise Exception("Video fayl topilmadi")
 
-                if status == "error" or status == "rate-limit":
-                    error_text = data.get("text", "Unknown error")
-                    raise Exception(f"Cobalt error: {error_text}")
+                logger.info(f"✅ Sending Shorts video from disk: {file_path}")
 
-                # Get video URL from Cobalt
-                download_url = data.get("url")
-
-                if not download_url:
-                    raise Exception("Video URL topilmadi Cobalt javobida")
-
-                logger.info(f"✅ Got Cobalt download URL: {download_url[:100]}")
-
-                # Get title (Cobalt doesn't provide title, use generic)
-                title = "YouTube Shorts"
-
-                # 📤 Send URL directly to Telegram (Cobalt URLs work perfectly!)
-                logger.info(f"📤 Sending video to Telegram...")
-
-                await message.answer_video(
-                    download_url,
-                    caption="👉@yukla\_tube\_bot",
-                    supports_streaming=True,
-                    read_timeout=120,
-                    write_timeout=120,
-                    connect_timeout=30
-                )
-
+                await _send_local_file(message, file_path, title)
                 await status_msg.delete()
-                logger.info("✅ YouTube Shorts sent successfully via Cobalt API")
+
+                logger.info("✅ YouTube Shorts sent successfully via pytubefix OAuth")
 
             except Exception as e:
-                logger.error(f"YouTube Shorts download error (Cobalt): {e}")
+                logger.error(f"YouTube Shorts download error (pytubefix OAuth): {e}")
                 import traceback
                 logger.error(f"Traceback: {traceback.format_exc()}")
-
-                # ✅ Fallback: pytubefix OAuth (video download)
-                try:
-                    logger.warning("⚠️ Cobalt API failed, trying pytubefix OAuth fallback for Shorts...")
-
-                    from bot.config.settings import settings
-                    yt_downloader = RapidAPIYouTubeDownloader()
-
-                    # pytubefix orqali video yuklab olish
-                    result = await yt_downloader._pytubefix_fallback_video(
-                        text,
-                        str(uuid.uuid4())[:8],
-                        asyncio.get_event_loop(),
-                        settings.DOWNLOADS_PATH
-                    )
-
-                    if result and result.get("file_path"):
-                        file_path = result["file_path"]
-                        title = result.get("title", "YouTube Shorts")
-
-                        await _send_local_file(message, file_path, title)
-                        await status_msg.delete()
-
-                        # Faylni o'chirish
-                        cleanup_file(file_path)
-                        return
-
-                except Exception as fallback_error:
-                    logger.error(f"pytubefix fallback also failed: {fallback_error}")
 
                 error_text = str(e)[:100].replace('_', r'\_').replace(' ', r'\ ').replace('[', r'\[')
                 try:
@@ -345,6 +279,9 @@ async def handle_text(message: Message, state: FSMContext):
                     )
                 except:
                     await message.answer(MESSAGES['error_generic'])
+            finally:
+                # ✅ Faylni tozalash
+                cleanup_file(file_path)
 
         # ✅ YOUTUBE /watch?v= - AUDIO yuklash (musiqa uchun)
         elif is_youtube_url(text):
@@ -393,8 +330,16 @@ async def handle_text(message: Message, state: FSMContext):
                     await status_msg.delete()
                     return
 
+                # 2) Agar RapidAPI URL bermasa, fayl diskda bo'lishi mumkin
+                if result and result.get("file_path"):
+                    file_path = result["file_path"]
+                    title = result.get("title", "YouTube Audio")
+                    await _send_local_file(message, file_path, title)
+                    await status_msg.delete()
+                    return
+
                 # 3) Fallback to yt-dlp (disk file)
-                if not result or not result.get("direct_url"):
+                if not result:
                     logger.warning("RapidAPI failed, trying yt-dlp...")
                     yt_multi = YouTubeMultiCookieDownloader()
 
