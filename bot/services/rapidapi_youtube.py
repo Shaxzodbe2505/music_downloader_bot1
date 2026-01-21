@@ -354,6 +354,78 @@ class RapidAPIYouTubeDownloader:
             }
 
         except Exception as e:
-            logger.error(f"❌ pytubefix OAuth fallback failed: {e}")
+            logger.error(f"❌ pytubefix OAuth fallback (audio) failed: {e}")
+            logger.exception("Full traceback:")
+            return None
+
+    async def _pytubefix_fallback_video(self, url: str, file_id: str, loop, downloads_path: Path) -> Optional[Dict]:
+        """
+        Fallback method using pytubefix with OAuth 2.0 for VIDEO (Shorts).
+        Bypasses YouTube's PoToken and Sign-in Check restrictions.
+
+        OAuth cache avtomatik ~/.cache/pytubefix/ da saqlanadi.
+
+        Test kodidek: faylni diskga yuklab oladi.
+        """
+        if not PYTUBEFIX_AVAILABLE:
+            logger.error("⚠️ pytubefix not installed - cannot use OAuth fallback")
+            return None
+
+        try:
+            logger.info("🔐 Using pytubefix OAuth fallback for YouTube VIDEO download...")
+
+            # Initialize YouTube with OAuth (test kodidek)
+            def download_video():
+                yt = YouTube(
+                    url,
+                    use_oauth=True,
+                    allow_oauth_cache=True
+                )
+
+                logger.info(f"📹 Video topildi: {yt.title}")
+
+                # Get video stream (720p yoki eng yaxshi formatni olish)
+                video_stream = yt.streams.filter(progressive=True, file_extension='mp4').order_by('resolution').desc().first()
+
+                if not video_stream:
+                    # Fallback: boshqa video formatni topish
+                    video_stream = yt.streams.filter(file_extension='mp4').first()
+
+                if not video_stream:
+                    logger.error("❌ No video stream found")
+                    return None
+
+                logger.info(f"⬇️ Video yuklab olmoqda... ({video_stream.resolution})")
+
+                # Faylni downloads_path ga yuklab olish (test kodidek)
+                out_file = video_stream.download(output_path=str(downloads_path))
+
+                logger.info(f"✅ Video yuklandi: {out_file}")
+
+                return {
+                    'file_path': out_file,
+                    'title': yt.title,
+                    'duration': yt.length
+                }
+
+            # Run in executor to avoid blocking
+            result = await loop.run_in_executor(None, download_video)
+
+            if not result:
+                return None
+
+            logger.info(f"✅ pytubefix OAuth video success: {result['title'][:50]}")
+
+            return {
+                "file_path": result['file_path'],
+                "direct_url": None,  # Diskdan yuboriladi
+                "title": result['title'][:100],
+                "duration": result['duration'],
+                "file_id": file_id,
+                "ext": "mp4",
+            }
+
+        except Exception as e:
+            logger.error(f"❌ pytubefix OAuth fallback (video) failed: {e}")
             logger.exception("Full traceback:")
             return None

@@ -304,11 +304,40 @@ async def handle_text(message: Message, state: FSMContext):
                 logger.info("✅ YouTube Shorts sent successfully via Cobalt API")
 
             except Exception as e:
-                logger.error(f"YouTube Shorts download error: {e}")
+                logger.error(f"YouTube Shorts download error (Cobalt): {e}")
                 import traceback
                 logger.error(f"Traceback: {traceback.format_exc()}")
 
-                error_text = str(e)[:100].replace('_', '\\_').replace(' ', '\\ ').replace('[', '\\[')
+                # ✅ Fallback: pytubefix OAuth (video download)
+                try:
+                    logger.warning("⚠️ Cobalt API failed, trying pytubefix OAuth fallback for Shorts...")
+
+                    from bot.config.settings import settings
+                    yt_downloader = RapidAPIYouTubeDownloader()
+
+                    # pytubefix orqali video yuklab olish
+                    result = await yt_downloader._pytubefix_fallback_video(
+                        text,
+                        str(uuid.uuid4())[:8],
+                        asyncio.get_event_loop(),
+                        settings.DOWNLOADS_PATH
+                    )
+
+                    if result and result.get("file_path"):
+                        file_path = result["file_path"]
+                        title = result.get("title", "YouTube Shorts")
+
+                        await _send_local_file(message, file_path, title)
+                        await status_msg.delete()
+
+                        # Faylni o'chirish
+                        cleanup_file(file_path)
+                        return
+
+                except Exception as fallback_error:
+                    logger.error(f"pytubefix fallback also failed: {fallback_error}")
+
+                error_text = str(e)[:100].replace('_', r'\_').replace(' ', r'\ ').replace('[', r'\[')
                 try:
                     await status_msg.edit_text(
                         f"{MESSAGES['error_generic']}\n\nXato: {error_text}",
