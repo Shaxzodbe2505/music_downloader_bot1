@@ -43,12 +43,15 @@ class RapidAPIYouTubeDownloader:
             self.api_key = os.getenv("RAPIDAPI_YOUTUBE_KEY") or os.getenv("RAPIDAPI_KEY", "")
 
         if not self.api_key:
-            logger.warning("⚠️ RAPIDAPI_YOUTUBE_KEY not found - YouTube downloads will fail")
+            logger.warning("⚠️ RAPIDAPI_YOUTUBE_KEY not found - will use OAuth fallback")
         else:
             logger.info("✅ RapidAPI YT-API downloader initialized")
 
         # YT-API endpoint
         self.api_url = "https://yt-api.p.rapidapi.com/dl"
+
+        # OAuth token file path
+        self.oauth_token_path = Path.home() / ".cache" / "pytubefix" / "yt_oauth_token.json"
 
     async def download(self, url: str, mode: str, downloads_path: Path) -> Optional[Dict]:
         """
@@ -62,12 +65,7 @@ class RapidAPIYouTubeDownloader:
         Returns:
             Dict with download info or None
         """
-        if not self.api_key:
-            logger.error("RapidAPI key not configured")
-            return None
-
         file_id = str(uuid.uuid4())[:8]
-
         loop = asyncio.get_event_loop()
 
         try:
@@ -77,12 +75,17 @@ class RapidAPIYouTubeDownloader:
                 return await self._download_video(url, file_id, loop)
 
         except Exception as e:
-            logger.error(f"RapidAPI download error: {e}")
+            logger.error(f"Download error: {e}")
             logger.exception("Full traceback:")
             return None
 
     async def _download_audio(self, url: str, file_id: str, loop, downloads_path: Path) -> Optional[Dict]:
-        """Download audio using YT-API."""
+        """Download audio using YT-API with OAuth fallback."""
+
+        # ✅ Agar API kalit bo'lmasa, darhol OAuth ga o'tish
+        if not self.api_key:
+            logger.warning("⚠️ No RapidAPI key - using pytubefix OAuth directly")
+            return await self._pytubefix_fallback_audio(url, file_id, loop, downloads_path)
 
         # Extract video ID from URL
         video_id = self._extract_video_id(url)
@@ -176,6 +179,11 @@ class RapidAPIYouTubeDownloader:
 
     async def _download_video(self, url: str, file_id: str, loop) -> Optional[Dict]:
         """Download video using YT-API."""
+
+        # ✅ Agar API kalit bo'lmasa, video uchun ham fallback
+        if not self.api_key:
+            logger.error("⚠️ No RapidAPI key - video download requires API key")
+            return None
 
         video_id = self._extract_video_id(url)
         if not video_id:
@@ -282,8 +290,6 @@ class RapidAPIYouTubeDownloader:
         Bypasses YouTube's PoToken and Sign-in Check restrictions.
 
         OAuth cache avtomatik ~/.cache/pytubefix/ da saqlanadi.
-
-        Test kodidek: faylni diskga yuklab oladi.
         """
         if not PYTUBEFIX_AVAILABLE:
             logger.error("⚠️ pytubefix not installed - cannot use OAuth fallback")
@@ -292,17 +298,21 @@ class RapidAPIYouTubeDownloader:
         try:
             logger.info("🔐 Using pytubefix OAuth fallback for YouTube download...")
 
-            # Initialize YouTube with OAuth (test kodidek)
+            # Initialize YouTube with OAuth
             def download_audio():
+                # ✅ Token faylini aniq ko'rsatish
+                token_file = str(self.oauth_token_path) if self.oauth_token_path.exists() else None
+
                 yt = YouTube(
                     url,
                     use_oauth=True,
-                    allow_oauth_cache=True
+                    allow_oauth_cache=True,
+                    token_file=token_file  # ✅ Token faylini aniq berish
                 )
 
                 logger.info(f"📹 Video topildi: {yt.title}")
 
-                # Get audio stream (test kodidek)
+                # Get audio stream
                 audio_stream = yt.streams.get_audio_only()
 
                 if not audio_stream:
@@ -315,7 +325,7 @@ class RapidAPIYouTubeDownloader:
 
                 logger.info("⬇️ Faylni yuklab olmoqda...")
 
-                # Faylni downloads_path ga yuklab olish (test kodidek)
+                # Faylni downloads_path ga yuklab olish
                 out_file = audio_stream.download(output_path=str(downloads_path))
 
                 logger.info(f"✅ Fayl yuklandi: {out_file}")
