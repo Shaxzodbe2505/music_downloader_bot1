@@ -16,8 +16,9 @@ class APIKeysManager:
         username = os.getenv("RAPIDAPI_USERNAME", "")
         if not username:
             logger.warning("⚠️ RAPIDAPI_USERNAME not set in environment")
+        else:
+            logger.info(f"✅ Using RapidAPI username: {username}")
         return username
-    """RapidAPI keylarni JSON faylda saqlash va boshqarish."""
 
     def __init__(self, config_file: str = "api_keys.json"):
         """
